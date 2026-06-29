@@ -1,0 +1,17 @@
+{
+  "name": "Athlone Home Assistant",
+  "short_name": "HomeAid",
+  "description": "使用 SQLite 存储的 Athlone 买房辅助工具",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fffaf2",
+  "theme_color": "#2d5a4f",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
