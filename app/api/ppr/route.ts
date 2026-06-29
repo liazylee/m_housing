@@ -1,10 +1,20 @@
 import { NextResponse } from "next/server";
-import { getPpr, upsertPpr } from "@/lib/sqlite";
+import { getPpr, getPprForStreet, searchPpr, upsertPpr } from "@/lib/sqlite";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export function GET() {
+export function GET(request: Request) {
+  const url = new URL(request.url);
+  const query = url.searchParams.get("q");
+  const streetKey = url.searchParams.get("streetKey");
+  const limit = Number(url.searchParams.get("limit") ?? 10);
+  if (query !== null) {
+    return NextResponse.json(searchPpr(query, limit));
+  }
+  if (streetKey) {
+    return NextResponse.json(getPprForStreet(streetKey, limit));
+  }
   return NextResponse.json(getPpr());
 }
 

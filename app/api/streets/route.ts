@@ -1,11 +1,30 @@
 import { NextResponse } from "next/server";
-import { getStreets, upsertStreet } from "@/lib/sqlite";
+import { getStreets, listStreets, searchStreets, upsertStreet } from "@/lib/sqlite";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export function GET() {
-  return NextResponse.json(getStreets());
+export function GET(request: Request) {
+  const url = new URL(request.url);
+  const query = url.searchParams.get("q");
+  const limit = Number(url.searchParams.get("limit") ?? 10);
+  if (query !== null) {
+    return NextResponse.json(searchStreets(query, limit));
+  }
+
+  const hasListFilters = ["region", "grade", "beds", "maxBudget", "page", "pageSize"].some((key) => url.searchParams.has(key));
+  if (!hasListFilters) {
+    return NextResponse.json(getStreets());
+  }
+
+  return NextResponse.json(listStreets({
+    region: url.searchParams.get("region") ?? "All",
+    grade: url.searchParams.get("grade") ?? "Watch",
+    beds: url.searchParams.get("beds") ?? "3",
+    maxBudget: Number(url.searchParams.get("maxBudget") || 0),
+    page: Number(url.searchParams.get("page") ?? 1),
+    pageSize: Number(url.searchParams.get("pageSize") ?? 10)
+  }));
 }
 
 export async function POST(request: Request) {

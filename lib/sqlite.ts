@@ -7,8 +7,24 @@ import type { AppBackup, BuyerSetting, GeneralParams, Listing, PprComparable, St
 import { defaultBuyerSetting, defaultGeneralParams, defaultPpr, defaultStreets } from "./seed";
 
 type JsonValue = BuyerSetting | GeneralParams | string | boolean;
+export type StreetListFilters = {
+  region?: string;
+  grade?: string;
+  beds?: string;
+  maxBudget?: number;
+  page?: number;
+  pageSize?: number;
+};
+export type StreetListResult = {
+  items: StreetProfile[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
 
 const dbPath = process.env.SQLITE_DB_PATH ?? path.join(process.cwd(), "data", "athlone-home-assistant.sqlite");
+const streetCatalogVersion = "2026-06-29-athlone-street-profiles-v2";
+const staleSeedStreetKeys = ["coosan-road", "monksland-estates"];
 
 fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
@@ -52,10 +68,14 @@ sqlite.exec(`
 
 export function ensureSeeded() {
   const seeded = getMeta<boolean>("seeded");
-  if (seeded) return;
+  if (seeded) {
+    ensureStreetCatalog();
+    return;
+  }
 
   const seed = sqlite.transaction(() => {
     setMeta("seeded", true);
+    setMeta("streetCatalogVersion", streetCatalogVersion);
     setMeta("buyerSetting", defaultBuyerSetting);
     setMeta("generalParams", defaultGeneralParams);
     setMeta("lastBackupAt", "");
@@ -64,6 +84,28 @@ export function ensureSeeded() {
   });
 
   seed();
+}
+
+function ensureStreetCatalog() {
+  if (getMeta<string>("streetCatalogVersion") === streetCatalogVersion) return;
+
+  const sync = sqlite.transaction(() => {
+    defaultStreets.forEach((street) => {
+      const existing = getStreetData(street.selectKey);
+      upsertStreet({
+        ...street,
+        buyerNotes: existing?.buyerNotes ?? street.buyerNotes
+      });
+    });
+    staleSeedStreetKeys.forEach((selectKey) => {
+      if (hasListingsForStreet(selectKey)) return;
+      sqlite.prepare("delete from ppr where street_key = ?").run(selectKey);
+      sqlite.prepare("delete from streets where select_key = ?").run(selectKey);
+    });
+    setMeta("streetCatalogVersion", streetCatalogVersion);
+  });
+
+  sync();
 }
 
 export function getAppState() {
@@ -139,6 +181,82 @@ export function getStreets(): StreetProfile[] {
   return rows.map((row) => JSON.parse(row.data) as StreetProfile);
 }
 
+export function listStreets(filters: StreetListFilters): StreetListResult {
+  ensureSeeded();
+  const page = Math.max(1, Math.floor(filters.page ?? 1));
+  const pageSize = Math.min(Math.max(Math.floor(filters.pageSize ?? 10), 1), 50);
+  const params: Array<string | number> = [];
+  const where: string[] = [];
+
+  if (filters.region && filters.region !== "All") {
+    where.push("region = ?");
+    params.push(filters.region);
+  }
+
+  const minGrade = streetGradeValue(filters.grade ?? "Watch");
+  where.push(`
+    case street_grade
+      when 'S' then 5
+      when 'A' then 4
+      when 'B' then 3
+      when 'C' then 2
+      when 'Watch' then 1
+      else 0
+    end >= ?
+  `);
+  params.push(minGrade);
+
+  if (filters.maxBudget && filters.maxBudget > 0) {
+    where.push(`json_extract(data, ?) <= ?`);
+    params.push(filters.beds === "4" ? "$.bed4High" : "$.bed3High", filters.maxBudget);
+  }
+
+  const whereSql = where.length ? `where ${where.join(" and ")}` : "";
+  const totalRow = sqlite.prepare(`select count(*) as count from streets ${whereSql}`).get(...params) as { count: number };
+  const rows = sqlite.prepare(`
+    select data from streets
+    ${whereSql}
+    order by region, select_key
+    limit ? offset ?
+  `).all(...params, pageSize, (page - 1) * pageSize) as Array<{ data: string }>;
+
+  return {
+    items: rows.map((row) => JSON.parse(row.data) as StreetProfile),
+    total: totalRow.count,
+    page,
+    pageSize
+  };
+}
+
+export function searchStreets(query: string, limit = 10): StreetProfile[] {
+  ensureSeeded();
+  const normalizedLimit = Math.min(Math.max(limit, 1), 50);
+  const term = `%${query.trim().toLowerCase()}%`;
+  const rows = query.trim()
+    ? sqlite.prepare(`
+        select data from streets
+        where lower(select_key) like ? or lower(region) like ? or lower(data) like ?
+        order by region, select_key
+        limit ?
+      `).all(term, term, term, normalizedLimit) as Array<{ data: string }>
+    : sqlite.prepare("select data from streets order by region, select_key limit ?").all(normalizedLimit) as Array<{ data: string }>;
+  return rows.map((row) => JSON.parse(row.data) as StreetProfile);
+}
+
+function streetGradeValue(grade: string): number {
+  return ({ S: 5, A: 4, B: 3, C: 2, Watch: 1 }[grade] ?? 1);
+}
+
+function getStreetData(selectKey: string): StreetProfile | undefined {
+  const row = sqlite.prepare("select data from streets where select_key = ?").get(selectKey) as { data: string } | undefined;
+  return row ? JSON.parse(row.data) as StreetProfile : undefined;
+}
+
+function hasListingsForStreet(selectKey: string): boolean {
+  const row = sqlite.prepare("select 1 from listings where street_key = ? limit 1").get(selectKey);
+  return Boolean(row);
+}
+
 export function upsertStreet(street: StreetProfile) {
   sqlite.prepare(`
     insert into streets (select_key, region, street_grade, data)
@@ -162,6 +280,33 @@ export function deleteStreet(selectKey: string) {
 export function getPpr(): PprComparable[] {
   ensureSeeded();
   const rows = sqlite.prepare("select data from ppr order by date desc").all() as Array<{ data: string }>;
+  return rows.map((row) => JSON.parse(row.data) as PprComparable);
+}
+
+export function getPprForStreet(streetKey: string, limit = 6): PprComparable[] {
+  ensureSeeded();
+  const normalizedLimit = Math.min(Math.max(limit, 1), 50);
+  const rows = sqlite.prepare(`
+    select data from ppr
+    where street_key = ?
+    order by date desc
+    limit ?
+  `).all(streetKey, normalizedLimit) as Array<{ data: string }>;
+  return rows.map((row) => JSON.parse(row.data) as PprComparable);
+}
+
+export function searchPpr(query: string, limit = 10): PprComparable[] {
+  ensureSeeded();
+  const normalizedLimit = Math.min(Math.max(limit, 1), 50);
+  const term = `%${query.trim().toLowerCase()}%`;
+  const rows = query.trim()
+    ? sqlite.prepare(`
+        select data from ppr
+        where lower(id) like ? or lower(street_key) like ? or lower(data) like ?
+        order by date desc
+        limit ?
+      `).all(term, term, term, normalizedLimit) as Array<{ data: string }>
+    : sqlite.prepare("select data from ppr order by date desc limit ?").all(normalizedLimit) as Array<{ data: string }>;
   return rows.map((row) => JSON.parse(row.data) as PprComparable);
 }
 

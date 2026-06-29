@@ -33,16 +33,18 @@ export function calculateBudget(scenario: BudgetScenario, price: number): Budget
   const cashLimit = usableCash / (1 - scenario.maxLtv + scenario.stampDutyRate);
   const absoluteLimit = Math.max(0, Math.min(loanLimit, cashLimit));
   const comfortablePrice = Math.max(0, absoluteLimit - scenario.stretchAmount);
+  const requiredLoanAtPrice = Math.min(scenario.aipLoan, price * scenario.maxLtv);
+  const requiredDepositAtPrice = Math.max(0, price - requiredLoanAtPrice);
   const remainingCashAtPrice =
     scenario.savings -
     transactionCosts -
     price * scenario.stampDutyRate -
-    Math.max(0, price - scenario.aipLoan);
+    requiredDepositAtPrice;
 
   let status: BudgetResult["status"] = "Over budget";
   if (price <= comfortablePrice) status = "Comfortable";
+  else if (price <= absoluteLimit && scenario.key === "stretch") status = "Stretch";
   else if (price <= absoluteLimit) status = "Within limit";
-  else if (scenario.key === "stretch" && price <= absoluteLimit + scenario.stretchAmount) status = "Stretch";
 
   return { loanLimit, cashLimit, absoluteLimit, comfortablePrice, remainingCashAtPrice, status };
 }

@@ -35,7 +35,7 @@ textarea {
   }
 
   .field {
-    @apply flex flex-col gap-1;
+    @apply flex min-w-0 flex-col gap-1;
   }
 
   .label {
@@ -43,7 +43,7 @@ textarea {
   }
 
   .input {
-    @apply min-h-11 rounded-md border border-ink/15 bg-white px-3 py-2 text-sm outline-none transition focus:border-moss focus:ring-2 focus:ring-moss/20;
+    @apply min-h-11 w-full min-w-0 rounded-md border border-ink/15 bg-white px-3 py-2 text-sm outline-none transition focus:border-moss focus:ring-2 focus:ring-moss/20;
   }
 
   .btn {
@@ -55,6 +55,10 @@ textarea {
   }
 
   .metric {
-    @apply rounded-md border border-ink/10 bg-white/90 p-3;
+    @apply rounded-md border border-ink/10 bg-white/90 p-3 transition hover:border-moss/50 hover:shadow-sm;
+  }
+
+  .metric summary::-webkit-details-marker {
+    display: none;
   }
 }
