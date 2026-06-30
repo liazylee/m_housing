@@ -4,9 +4,9 @@ export const defaultBuyerSetting: BuyerSetting = {
   activeScenario: "conservative",
   mainWorkplace: "tus",
   scenarios: [
-    scenario("conservative", "保守", 270000, 40000, 5000, 0),
-    scenario("base", "基准", 280000, 40000, 5000, 10000),
-    scenario("stretch", "拉伸", 285000, 40000, 3000, 15000)
+    scenario("conservative", "Conservative", 270000, 40000, 5000, 0),
+    scenario("base", "Base", 280000, 40000, 5000, 10000),
+    scenario("stretch", "Stretch", 285000, 40000, 3000, 15000)
   ],
   preferences: {
     location: 5,
@@ -39,45 +39,45 @@ export const defaultGeneralParams: GeneralParams = {
 };
 
 export const defaultStreets: StreetProfile[] = [
-  street("the-glen", "The Glen", "Coosan", "A", 5, 4, 12, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Large", 285000, 335000, 340000, 430000, 105, 135, "Low", ["None Known"], "成熟家庭型 estate；道路与房型差异大。通勤约 8-15 分钟，需按高峰实测。", "Medium", ["户型", "是否临路", "后院朝向", "年代与翻新质量"]),
-  street("auburn-heights", "Auburn Heights", "Coosan", "B", 4, 4, 12, ["pre-1980", "1980-99", "Mixed"], ["D", "E+", "Mixed"], "Medium", 235000, 285000, 285000, 350000, 92, 118, "Low", ["None Known"], "成熟旧 estate；价格敏感。房况与 BER 差距大，通勤约 8-15 分钟。", "Medium", ["BER/油炉", "保温", "长期挂牌原因", "潮湿迹象"]),
-  street("coolevin", "Coolevin", "Coosan", "A", 5, 4, 12, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Large", 280000, 330000, 335000, 425000, 102, 132, "Low", ["None Known"], "成熟家庭住宅区；居住感和成熟花园可能胜过新房，停车须逐户看。", "Medium", ["具体位置", "花园私密性", "房龄差", "维修记录"]),
-  street("beechpark", "Beechpark", "Coosan", "A", 5, 4, 12, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Large", 290000, 345000, 350000, 445000, 105, 138, "Low", ["None Known"], "成熟、偏家庭型，供应相对少。需避免为名声付过高溢价。", "Medium", ["实际面积", "BER", "花园", "安静度", "转售吸引力"]),
-  street("the-elms", "The Elms", "Coosan", "A", 5, 4, 12, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Medium", 275000, 325000, 325000, 410000, 100, 128, "Low", ["None Known"], "成熟 estate，逐门牌差异大；适合长期自住筛选。", "Medium", ["花园是否够深", "是否临主路", "翻修质量", "停车"]),
+  street("the-glen", "The Glen", "Coosan", "A", 5, 4, 12, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Large", 285000, 335000, 340000, 430000, 105, 135, "Low", ["None Known"], "Mature family estate; roads and house types vary widely. Commute ~8-15 min, verify at peak.", "Medium", ["Layout", "Roadside or not", "Rear garden orientation", "Era & refurb quality"]),
+  street("auburn-heights", "Auburn Heights", "Coosan", "B", 4, 4, 12, ["pre-1980", "1980-99", "Mixed"], ["D", "E+", "Mixed"], "Medium", 235000, 285000, 285000, 350000, 92, 118, "Low", ["None Known"], "Mature older estate; price-sensitive. Wide spread in condition and BER, commute ~8-15 min.", "Medium", ["BER / oil heating", "Insulation", "Reason for long listing", "Damp signs"]),
+  street("coolevin", "Coolevin", "Coosan", "A", 5, 4, 12, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Large", 280000, 330000, 335000, 425000, 102, 132, "Low", ["None Known"], "Mature family residential area; livability and mature gardens may beat new builds, check parking per house.", "Medium", ["Exact location", "Garden privacy", "Age difference", "Maintenance records"]),
+  street("beechpark", "Beechpark", "Coosan", "A", 5, 4, 12, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Large", 290000, 345000, 350000, 445000, 105, 138, "Low", ["None Known"], "Mature, family-oriented, relatively low supply. Avoid overpaying a premium for reputation.", "Medium", ["Actual area", "BER", "Garden", "Quietness", "Resale appeal"]),
+  street("the-elms", "The Elms", "Coosan", "A", 5, 4, 12, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Medium", 275000, 325000, 325000, 410000, 100, 128, "Low", ["None Known"], "Mature estate, big house-by-house variation; suits long-term owner-occupier screening.", "Medium", ["Garden depth", "On a main road?", "Refurb quality", "Parking"]),
 
-  street("woodville-lawns", "Woodville Lawns", "East Bank", "A", 4, 5, 9, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Medium", 260000, 315000, 315000, 390000, 98, 125, "Medium", ["None Known"], "成熟二手 estate；靠 TUS/市区，成熟社区转售便利。", "Medium", ["停车", "临路", "房屋翻新历史", "花园真实尺寸"]),
-  street("woodville-grange", "Woodville Grange", "East Bank", "A", 4, 5, 9, ["1980-99", "2000-09", "Mixed"], ["C", "D", "Mixed"], "Medium", 265000, 320000, 320000, 395000, 98, 126, "Medium", ["None Known"], "成熟家庭 estate；靠 TUS、成熟配置，二手和新房错位较小。", "Medium", ["房龄", "布局", "BER", "维修记录"]),
-  street("the-orchard", "The Orchard", "East Bank", "B", 4, 5, 9, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Mixed", 235000, 290000, 290000, 355000, 88, 112, "Medium", ["None Known"], "成熟 estate；排屋与半独立混合，停车要实测。", "Medium", ["排屋隔音", "花园深度", "停车", "管理状况"]),
-  street("cartron-drive", "Cartron Drive", "East Bank", "A", 4, 5, 8, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Mixed", 245000, 300000, 300000, 365000, 92, 118, "Medium", ["None Known"], "成熟、通勤友好 estate；TUS 通勤优势强，预算更可控。", "Medium", ["花园规模", "是否临路", "C/D BER 细节", "供暖"]),
-  street("roslevin-lawn", "Roslevin Lawn", "East Bank", "C", 3, 5, 8, ["pre-1980", "1980-99", "Mixed"], ["D", "E+", "Mixed"], "Small", 205000, 255000, 250000, 315000, 82, 105, "Medium", ["None Known"], "较旧 estate，入场价敏感；多为较紧凑的 2-3 房排屋/半独立。", "Medium", ["面积小", "油炉/BER", "布局", "转售圈层"]),
-  street("cloghanboy-avenue", "Cloghanboy Avenue", "East Bank", "B", 4, 5, 8, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Medium", 245000, 300000, 300000, 370000, 94, 120, "Medium", ["Road Works"], "成熟、靠主干道服务设施；停车与交通噪音逐户差异。", "Medium", ["Ballymahon Road 噪音", "后院", "车流", "门牌位置"]),
-  street("ballymahon-road-residential", "Ballymahon Road 住宅支路", "East Bank", "C", 3, 5, 8, ["pre-1980", "1980-99", "Mixed"], ["C", "D", "E+", "Mixed"], "Mixed", 210000, 280000, 275000, 360000, 90, 118, "Medium", ["Road Works", "Commercial"], "主路周边的旧/混合住宅；个体差异非常大。", "Low", ["主路噪音", "出入口", "逆光", "停车", "后院"]),
+  street("woodville-lawns", "Woodville Lawns", "East Bank", "A", 4, 5, 9, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Medium", 260000, 315000, 315000, 390000, 98, 125, "Medium", ["None Known"], "Mature second-hand estate; near TUS/town, easy resale in an established community.", "Medium", ["Parking", "Roadside", "Refurb history", "Real garden size"]),
+  street("woodville-grange", "Woodville Grange", "East Bank", "A", 4, 5, 9, ["1980-99", "2000-09", "Mixed"], ["C", "D", "Mixed"], "Medium", 265000, 320000, 320000, 395000, 98, 126, "Medium", ["None Known"], "Mature family estate; near TUS, established spec, small gap between second-hand and new builds.", "Medium", ["Age", "Layout", "BER", "Maintenance records"]),
+  street("the-orchard", "The Orchard", "East Bank", "B", 4, 5, 9, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Mixed", 235000, 290000, 290000, 355000, 88, 112, "Medium", ["None Known"], "Mature estate; mix of terraced and semi-detached, verify parking on site.", "Medium", ["Terrace sound insulation", "Garden depth", "Parking", "Management condition"]),
+  street("cartron-drive", "Cartron Drive", "East Bank", "A", 4, 5, 8, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Mixed", 245000, 300000, 300000, 365000, 92, 118, "Medium", ["None Known"], "Mature, commute-friendly estate; strong TUS commute, more controllable budget.", "Medium", ["Garden size", "On a main road?", "C/D BER details", "Heating"]),
+  street("roslevin-lawn", "Roslevin Lawn", "East Bank", "C", 3, 5, 8, ["pre-1980", "1980-99", "Mixed"], ["D", "E+", "Mixed"], "Small", 205000, 255000, 250000, 315000, 82, 105, "Medium", ["None Known"], "Older estate, entry-price sensitive; mostly compact 2-3 bed terraced/semi.", "Medium", ["Small area", "Oil heating / BER", "Layout", "Resale segment"]),
+  street("cloghanboy-avenue", "Cloghanboy Avenue", "East Bank", "B", 4, 5, 8, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Medium", 245000, 300000, 300000, 370000, 94, 120, "Medium", ["Road Works"], "Mature, near main-road amenities; parking and traffic noise vary house by house.", "Medium", ["Ballymahon Road noise", "Rear garden", "Traffic", "House position"]),
+  street("ballymahon-road-residential", "Ballymahon Road residential spur", "East Bank", "C", 3, 5, 8, ["pre-1980", "1980-99", "Mixed"], ["C", "D", "E+", "Mixed"], "Mixed", 210000, 280000, 275000, 360000, 90, 118, "Medium", ["Road Works", "Commercial"], "Older/mixed housing around the main road; very large individual variation.", "Low", ["Main-road noise", "Access", "Backlight", "Parking", "Rear garden"]),
 
-  street("brawny-drive", "Brawny Drive", "East Bank", "B", 4, 4, 10, ["1980-99", "2000-09", "Mixed"], ["C", "D", "Mixed"], "Medium", 245000, 300000, 300000, 360000, 95, 120, "High", ["New Build", "Road Works"], "成熟 estate，但处于东部供应走廊；老房与新盘强对照。", "Medium", ["后院边界", "道路连接", "施工路线", "油炉/BER"]),
-  street("brawny-square", "Brawny Square", "East Bank", "Watch", 3, 4, 10, ["1980-99", "2000-09", "Mixed"], ["C", "D", "Mixed"], "Mixed", 220000, 275000, 275000, 340000, 88, 112, "High", ["New Build", "Road Works"], "成熟 estate，可能受路网变化感知影响；入场价较低。", "Medium", ["道路组织", "施工临近性", "私密性", "停车"]),
-  street("brawny-road", "Brawny Road", "East Bank", "Watch", 3, 4, 10, ["pre-1980", "1980-99", "2020+", "Mixed"], ["A-B", "C", "D", "Mixed"], "Mixed", 225000, 295000, 290000, 375000, 92, 120, "High", ["New Build", "Road Works"], "较直接面对东部新开发走廊；老房与新建界面混合。", "Low", ["建筑界面", "视线", "噪音", "施工路线", "道路连接"]),
-  street("drumaconn", "Drumaconn", "East Bank", "B", 4, 4, 10, ["1980-99", "2000-09", "Mixed"], ["C", "D", "Mixed"], "Medium", 235000, 290000, 290000, 355000, 92, 118, "High", ["New Build", "Road Works"], "成熟 estate，靠东部扩张地带；需核 Cornamaddy 94 边界/通行路线。", "Medium", ["Cornamaddy 94 边界", "施工期", "新房竞争", "通行路线"]),
-  street("cornamaddy-court", "Cornamaddy Court", "East Bank", "A", 4, 4, 10, ["2020+"], ["A-B"], "Small", 315000, 365000, 365000, 455000, 95, 125, "High", ["New Build"], "新房/A 级对照，不与旧房混为一谈；按开发商实际库存核。", "Medium", ["实际交付期", "附加项目", "地块朝向", "服务费"]),
+  street("brawny-drive", "Brawny Drive", "East Bank", "B", 4, 4, 10, ["1980-99", "2000-09", "Mixed"], ["C", "D", "Mixed"], "Medium", 245000, 300000, 300000, 360000, 95, 120, "High", ["New Build", "Road Works"], "Mature estate, but in the eastern supply corridor; strong contrast between old houses and new schemes.", "Medium", ["Rear garden boundary", "Road connection", "Construction route", "Oil heating / BER"]),
+  street("brawny-square", "Brawny Square", "East Bank", "Watch", 3, 4, 10, ["1980-99", "2000-09", "Mixed"], ["C", "D", "Mixed"], "Mixed", 220000, 275000, 275000, 340000, 88, 112, "High", ["New Build", "Road Works"], "Mature estate, may be affected by perceived road-network changes; lower entry price.", "Medium", ["Road layout", "Proximity to construction", "Privacy", "Parking"]),
+  street("brawny-road", "Brawny Road", "East Bank", "Watch", 3, 4, 10, ["pre-1980", "1980-99", "2020+", "Mixed"], ["A-B", "C", "D", "Mixed"], "Mixed", 225000, 295000, 290000, 375000, 92, 120, "High", ["New Build", "Road Works"], "Faces the eastern new-development corridor more directly; mixed old-house and new-build interface.", "Low", ["Building interface", "Sightlines", "Noise", "Construction route", "Road connection"]),
+  street("drumaconn", "Drumaconn", "East Bank", "B", 4, 4, 10, ["1980-99", "2000-09", "Mixed"], ["C", "D", "Mixed"], "Medium", 235000, 290000, 290000, 355000, 92, 118, "High", ["New Build", "Road Works"], "Mature estate, near the eastern expansion zone; check Cornamaddy 94 boundary/access route.", "Medium", ["Cornamaddy 94 boundary", "Construction period", "New-build competition", "Access route"]),
+  street("cornamaddy-court", "Cornamaddy Court", "East Bank", "A", 4, 4, 10, ["2020+"], ["A-B"], "Small", 315000, 365000, 365000, 455000, 95, 125, "High", ["New Build"], "New-build / A-rated comparison, don't lump in with older houses; check against the developer's actual stock.", "Medium", ["Actual delivery date", "Add-on items", "Plot orientation", "Service charge"]),
 
-  street("bonavalley-drive", "Bonavalley Drive", "East Bank", "B", 4, 4, 12, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Medium", 245000, 300000, 300000, 375000, 95, 122, "Low", ["None Known"], "成熟、安静型住宅区；相对安静，生活感较稳。", "Medium", ["房龄", "供暖", "保温", "步行便利"]),
-  street("meadowbrook", "Meadowbrook", "East Bank", "C", 3, 4, 12, ["pre-1980", "1980-99", "Mixed"], ["D", "E+", "Mixed"], "Mixed", 205000, 260000, 260000, 330000, 85, 110, "Low", ["None Known"], "成熟旧 estate，价格敏感；2-4 房混合。", "Medium", ["BER", "屋面", "油炉", "停车", "内部状态"]),
-  street("willow-park", "Willow Park", "East Bank", "C", 3, 4, 12, ["pre-1980", "1980-99", "Mixed"], ["D", "E+", "Mixed"], "Mixed", 200000, 255000, 255000, 325000, 84, 108, "Low", ["None Known"], "成熟旧 estate，预算敏感；适合做价值比较。", "Medium", ["房屋升级", "邻近设施", "转售面", "停车"]),
-  street("st-kierans-terrace", "St Kieran's Terrace", "East Bank", "C", 3, 5, 8, ["pre-1980"], ["D", "E+", "Mixed"], "Small", 170000, 230000, 225000, 290000, 78, 100, "None", ["Commercial", "Other"], "靠中心的旧排屋街段；入场总价低、接近市区。", "Low", ["停车", "潮湿", "隔音", "产权", "短期出租影响"]),
-  street("battery-heights", "Battery Heights", "East Bank", "B", 4, 5, 9, ["pre-1980", "1980-99", "Mixed"], ["C", "D", "Mixed"], "Medium", 240000, 300000, 300000, 380000, 95, 122, "Low", ["None Known"], "成熟住宅街区，离中心较近；中心便利与通勤之间平衡。", "Medium", ["停车", "主路", "建筑状态", "安静度"]),
+  street("bonavalley-drive", "Bonavalley Drive", "East Bank", "B", 4, 4, 12, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Medium", 245000, 300000, 300000, 375000, 95, 122, "Low", ["None Known"], "Mature, quiet residential area; relatively quiet and stable feel.", "Medium", ["Age", "Heating", "Insulation", "Walkability"]),
+  street("meadowbrook", "Meadowbrook", "East Bank", "C", 3, 4, 12, ["pre-1980", "1980-99", "Mixed"], ["D", "E+", "Mixed"], "Mixed", 205000, 260000, 260000, 330000, 85, 110, "Low", ["None Known"], "Mature older estate, price-sensitive; mix of 2-4 bed.", "Medium", ["BER", "Roof", "Oil heating", "Parking", "Interior condition"]),
+  street("willow-park", "Willow Park", "East Bank", "C", 3, 4, 12, ["pre-1980", "1980-99", "Mixed"], ["D", "E+", "Mixed"], "Mixed", 200000, 255000, 255000, 325000, 84, 108, "Low", ["None Known"], "Mature older estate, budget-sensitive; good for value comparison.", "Medium", ["House upgrades", "Nearby amenities", "Resale aspect", "Parking"]),
+  street("st-kierans-terrace", "St Kieran's Terrace", "East Bank", "C", 3, 5, 8, ["pre-1980"], ["D", "E+", "Mixed"], "Small", 170000, 230000, 225000, 290000, 78, 100, "None", ["Commercial", "Other"], "Older terraced section near the centre; low total entry price, close to town.", "Low", ["Parking", "Damp", "Sound insulation", "Title", "Short-let impact"]),
+  street("battery-heights", "Battery Heights", "East Bank", "B", 4, 5, 9, ["pre-1980", "1980-99", "Mixed"], ["C", "D", "Mixed"], "Medium", 240000, 300000, 300000, 380000, 95, 122, "Low", ["None Known"], "Mature residential block, fairly close to the centre; balance of central convenience and commute.", "Medium", ["Parking", "Main road", "Building condition", "Quietness"]),
 
-  street("sli-an-choiste", "Slí An Choiste", "Monksland", "B", 3, 3, 16, ["2000-09", "2010-19", "Mixed"], ["B", "C", "Mixed"], "Medium", 230000, 285000, 285000, 350000, 92, 118, "High", ["New Build", "Road Works"], "成熟大 estate；部分门牌直接受未来开发影响，跨河高峰需实测。", "Medium", ["是否靠新项目边界", "施工入口", "Old Tuam Road 交通", "跨河通勤"]),
-  street("lus-na-greine", "Lus na Gréine", "Monksland", "B", 3, 3, 16, ["2000-09", "2010-19", "Mixed"], ["B", "C", "Mixed"], "Medium", 235000, 290000, 290000, 355000, 92, 118, "Medium", ["New Build"], "成熟 estate，规模较小；相对成熟、家庭用途明确。", "Medium", ["跨河通勤", "周边新增供给", "房龄", "停车"]),
-  street("monksfield", "Monksfield", "Monksland", "B", 3, 3, 16, ["2000-09", "2010-19", "Mixed"], ["B", "C", "Mixed"], "Medium", 240000, 295000, 295000, 365000, 94, 122, "Medium", ["New Build"], "规模较大的家庭型 estate；选择多、成熟生活圈。", "Medium", ["跨河拥堵", "具体街段", "维修差异", "BER"]),
-  street("ros-ard", "Ros Ard", "Monksland", "B", 3, 3, 16, ["2000-09", "2010-19", "Mixed"], ["B", "C", "Mixed"], "Medium", 235000, 290000, 290000, 355000, 92, 118, "Medium", ["New Build"], "成熟 estate；相对成熟、家庭导向。", "Medium", ["跨河通勤", "BER", "花园私密性", "房况"]),
-  street("barleyfields", "Barleyfields", "Monksland", "B", 3, 3, 16, ["2010-19", "Mixed"], ["B", "C", "Mixed"], "Medium", 250000, 305000, 305000, 375000, 96, 124, "Medium", ["New Build"], "较新/中龄 estate，房型更一致；家庭用途明确。", "Medium", ["高峰过桥", "具体地块", "BER", "停车"]),
-  street("forest-mill", "Forest Mill", "Monksland", "C", 3, 3, 16, ["2000-09", "Mixed"], ["C", "D", "Mixed"], "Mixed", 220000, 275000, 275000, 340000, 88, 112, "Medium", ["New Build"], "规模较小的 estate，供应不连续；入场价可能相对可控。", "Medium", ["跨河通勤", "花园大小", "房况", "停车"])
+  street("sli-an-choiste", "Slí An Choiste", "Monksland", "B", 3, 3, 16, ["2000-09", "2010-19", "Mixed"], ["B", "C", "Mixed"], "Medium", 230000, 285000, 285000, 350000, 92, 118, "High", ["New Build", "Road Works"], "Large mature estate; some houses are directly affected by future development, verify cross-river peak commute.", "Medium", ["Near a new-project boundary?", "Construction access", "Old Tuam Road traffic", "Cross-river commute"]),
+  street("lus-na-greine", "Lus na Gréine", "Monksland", "B", 3, 3, 16, ["2000-09", "2010-19", "Mixed"], ["B", "C", "Mixed"], "Medium", 235000, 290000, 290000, 355000, 92, 118, "Medium", ["New Build"], "Mature, smaller-scale estate; relatively established, clearly family-oriented.", "Medium", ["Cross-river commute", "Nearby new supply", "Age", "Parking"]),
+  street("monksfield", "Monksfield", "Monksland", "B", 3, 3, 16, ["2000-09", "2010-19", "Mixed"], ["B", "C", "Mixed"], "Medium", 240000, 295000, 295000, 365000, 94, 122, "Medium", ["New Build"], "Larger family estate; lots of choice, established living area.", "Medium", ["Cross-river congestion", "Exact section", "Maintenance variation", "BER"]),
+  street("ros-ard", "Ros Ard", "Monksland", "B", 3, 3, 16, ["2000-09", "2010-19", "Mixed"], ["B", "C", "Mixed"], "Medium", 235000, 290000, 290000, 355000, 92, 118, "Medium", ["New Build"], "Mature estate; relatively established, family-oriented.", "Medium", ["Cross-river commute", "BER", "Garden privacy", "Condition"]),
+  street("barleyfields", "Barleyfields", "Monksland", "B", 3, 3, 16, ["2010-19", "Mixed"], ["B", "C", "Mixed"], "Medium", 250000, 305000, 305000, 375000, 96, 124, "Medium", ["New Build"], "Newer/mid-age estate, more consistent house types; clearly family-oriented.", "Medium", ["Bridge at peak", "Exact plot", "BER", "Parking"]),
+  street("forest-mill", "Forest Mill", "Monksland", "C", 3, 3, 16, ["2000-09", "Mixed"], ["C", "D", "Mixed"], "Mixed", 220000, 275000, 275000, 340000, 88, 112, "Medium", ["New Build"], "Smaller estate, intermittent supply; entry price may be relatively controllable.", "Medium", ["Cross-river commute", "Garden size", "Condition", "Parking"])
 ];
 
 export const defaultPpr: PprComparable[] = [
-  ppr("ppr-1", "brawny-drive", "Brawny Drive sample 3-bed", "2025-11-12", 278000, 3, "样例 PPR，对比前需核实面积和状态"),
-  ppr("ppr-2", "brawny-drive", "Brawny Drive sample 4-bed", "2025-08-02", 332000, 4, "样例 PPR"),
-  ppr("ppr-3", "the-glen", "The Glen sample 4-bed", "2025-10-19", 365000, 4, "样例 PPR，对比前需核实面积和状态"),
-  ppr("ppr-4", "sli-an-choiste", "Slí An Choiste sample 3-bed", "2026-01-15", 258000, 3, "样例 PPR，对比前需核实面积和状态")
+  ppr("ppr-1", "brawny-drive", "Brawny Drive sample 3-bed", "2025-11-12", 278000, 3, "Sample PPR; verify area and condition before comparing"),
+  ppr("ppr-2", "brawny-drive", "Brawny Drive sample 4-bed", "2025-08-02", 332000, 4, "Sample PPR"),
+  ppr("ppr-3", "the-glen", "The Glen sample 4-bed", "2025-10-19", 365000, 4, "Sample PPR; verify area and condition before comparing"),
+  ppr("ppr-4", "sli-an-choiste", "Slí An Choiste sample 3-bed", "2026-01-15", 258000, 3, "Sample PPR; verify area and condition before comparing")
 ];
 
 export const emptyListing = (): Listing => {
@@ -105,24 +105,24 @@ export const emptyListing = (): Listing => {
     viewingHeat: "unknown",
     offerStatus: "Watching",
     checklist: {
-      parking: "未核实",
-      road: "未核实",
-      privacy: "未核实",
-      constructionBehind: "未核实",
-      maintenance: "未核实",
-      damp: "未核实",
-      cracks: "未核实",
-      roof: "未核实",
-      windows: "未核实",
-      boiler: "未核实",
-      electrics: "未核实",
-      berSeen: "否",
-      sqmChecked: "否",
-      titleAsked: "否",
-      planningChecked: "否",
-      pprChecked: "否",
-      secondViewing: "否",
-      surveyorNeed: "建议做"
+      parking: "unverified",
+      road: "unverified",
+      privacy: "unverified",
+      constructionBehind: "unverified",
+      maintenance: "unverified",
+      damp: "unverified",
+      cracks: "unverified",
+      roof: "unverified",
+      windows: "unverified",
+      boiler: "unverified",
+      electrics: "unverified",
+      berSeen: "no",
+      sqmChecked: "no",
+      titleAsked: "no",
+      planningChecked: "no",
+      pprChecked: "no",
+      secondViewing: "no",
+      surveyorNeed: "recommended"
     },
     starred: false,
     rejectedReasons: [],

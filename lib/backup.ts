@@ -4,7 +4,7 @@ import type { AppBackup } from "./types";
 
 export async function exportBackup(): Promise<AppBackup> {
   const response = await fetch("/api/backup", { cache: "no-store" });
-  if (!response.ok) throw new Error("导出备份失败");
+  if (!response.ok) throw new Error("Failed to export backup");
   return response.json() as Promise<AppBackup>;
 }
 
@@ -14,7 +14,7 @@ export async function importBackup(backup: AppBackup, mode: "replace" | "merge")
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ backup, mode })
   });
-  if (!response.ok) throw new Error("导入备份失败");
+  if (!response.ok) throw new Error("Failed to import backup");
 }
 
 export function downloadJson(filename: string, data: unknown) {

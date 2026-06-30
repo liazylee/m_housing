@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import {
   AlertTriangle,
   Archive,
@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { downloadJson, exportBackup, importBackup } from "@/lib/backup";
 import { emptyListing } from "@/lib/seed";
+import { messages, type Lang, type Messages } from "@/lib/i18n";
 import type {
   BudgetScenarioKey,
   BuyerSetting,
@@ -44,16 +45,21 @@ type StreetListResult = {
   pageSize: number;
 };
 
+const I18nContext = createContext<Messages>(messages.en);
+function useT(): Messages {
+  return useContext(I18nContext);
+}
+
 const money = new Intl.NumberFormat("en-IE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 const percent = new Intl.NumberFormat("en-IE", { style: "percent", maximumFractionDigits: 0 });
-const tabs: Array<{ key: Tab; label: string; icon: React.ReactNode }> = [
-  { key: "dashboard", label: "首页", icon: <Home size={18} /> },
-  { key: "streets", label: "街道", icon: <MapPinned size={18} /> },
-  { key: "listing", label: "看房", icon: <Calculator size={18} /> },
-  { key: "flags", label: "红旗", icon: <AlertTriangle size={18} /> },
-  { key: "watchlist", label: "榜单", icon: <Star size={18} /> },
-  { key: "settings", label: "设置", icon: <Settings size={18} /> },
-  { key: "data", label: "备份", icon: <Archive size={18} /> }
+const tabs: Array<{ key: Tab; icon: React.ReactNode }> = [
+  { key: "dashboard", icon: <Home size={18} /> },
+  { key: "streets", icon: <MapPinned size={18} /> },
+  { key: "listing", icon: <Calculator size={18} /> },
+  { key: "flags", icon: <AlertTriangle size={18} /> },
+  { key: "watchlist", icon: <Star size={18} /> },
+  { key: "settings", icon: <Settings size={18} /> },
+  { key: "data", icon: <Archive size={18} /> }
 ];
 
 const optionSets = {
@@ -84,11 +90,23 @@ const optionSets = {
     "Withdrawn",
     "Not pursuing"
   ],
-  rejectedReasons: ["价格不合理", "花园太小", "BER 低", "翻修风险", "规划/施工风险", "位置/通勤", "布局不适合", "竞争过热", "资料不足", "其他"]
+  rejectedReasons: [
+    "overpriced",
+    "garden_small",
+    "low_ber",
+    "renovation_risk",
+    "planning_risk",
+    "location_commute",
+    "layout_unsuitable",
+    "too_competitive",
+    "insufficient_info",
+    "other"
+  ]
 };
 
 export default function Page() {
   const [tab, setTab] = useState<Tab>("dashboard");
+  const [lang, setLang] = useState<Lang>("en");
   const [setting, setSetting] = useState<BuyerSetting | null>(null);
   const [params, setParams] = useState<GeneralParams | null>(null);
   const [streets, setStreets] = useState<StreetProfile[]>([]);
@@ -98,10 +116,21 @@ export default function Page() {
   const [lastBackupAt, setLastBackupAtState] = useState("");
   const [streetFilter, setStreetFilter] = useState({ region: "All", grade: "C", beds: "3", maxBudget: "320000" });
   const [loadError, setLoadError] = useState("");
+  const t = messages[lang];
 
   useEffect(() => {
     void initialize();
   }, []);
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem("lang");
+    if (stored === "en" || stored === "zh") setLang(stored);
+  }, []);
+
+  function changeLang(next: Lang) {
+    setLang(next);
+    window.localStorage.setItem("lang", next);
+  }
 
   async function initialize() {
     await cleanupLegacyServiceWorker();
@@ -120,7 +149,7 @@ export default function Page() {
       setLastBackupAtState(state.lastBackupAt);
       setDraft((current) => current ?? emptyListing());
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "加载 SQLite 数据失败");
+      setLoadError(error instanceof Error ? error.message : t.loadFailed);
     }
   }
 
@@ -169,11 +198,11 @@ export default function Page() {
   if (!setting || !params || !draft) {
     return (
       <main className="mx-auto grid max-w-6xl gap-3 p-4 text-sm">
-        <div>正在加载 SQLite 数据...</div>
+        <div>{t.loading}</div>
         {loadError && (
           <div className="rounded-md bg-clay/15 p-3 text-clay">
             {loadError}
-            <button className="btn ml-3" onClick={() => void refresh()}>重试</button>
+            <button className="btn ml-3" onClick={() => void refresh()}>{t.retry}</button>
           </div>
         )}
       </main>
@@ -185,23 +214,27 @@ export default function Page() {
   const evaluations = listings
     .map((item) => {
       const street = streets.find((candidate) => candidate.selectKey === item.streetKey) ?? streets[0];
-      return { listing: item, street, evaluation: evaluateListing(item, street, setting, params, ppr) };
+      return { listing: item, street, evaluation: evaluateListing(item, street, setting, params, ppr, lang) };
     })
     .filter((item) => item.street);
   const draftStreet = streets.find((item) => item.selectKey === draft.streetKey) ?? streets[0];
-  const draftEvaluation = draftStreet ? evaluateListing(draft, draftStreet, setting, params, ppr) : null;
+  const draftEvaluation = draftStreet ? evaluateListing(draft, draftStreet, setting, params, ppr, lang) : null;
 
   return (
+    <I18nContext.Provider value={t}>
     <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-4 p-3 sm:p-5">
       <header className="flex flex-col gap-3 rounded-lg bg-paper/95 p-4 shadow-sm sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-semibold text-moss">Athlone Home Assistant</p>
-          <h1 className="text-2xl font-bold tracking-normal sm:text-3xl">买房判断工作台</h1>
+          <p className="text-sm font-semibold text-moss">{t.header.brand}</p>
+          <h1 className="text-2xl font-bold tracking-normal sm:text-3xl">{t.header.title}</h1>
           <p className="mt-1 max-w-2xl text-sm text-ink/70">
-            SQLite 存储、API 读写。估价是护栏，不是市场价；红旗永远独立于总分。
+            {t.header.subtitle}
           </p>
         </div>
-        <ScenarioSwitch setting={setting} onChange={async (next) => updateSetting(next, setSetting)} />
+        <div className="flex items-end gap-2">
+          <ScenarioSwitch setting={setting} onChange={async (next) => updateSetting(next, setSetting)} />
+          <button className="btn" onClick={() => changeLang(lang === "en" ? "zh" : "en")}>{t.langName}</button>
+        </div>
       </header>
 
       <nav className="grid grid-cols-4 gap-2 rounded-lg bg-paper/95 p-2 shadow-sm sm:grid-cols-7">
@@ -210,10 +243,10 @@ export default function Page() {
             key={item.key}
             className={`btn min-h-12 flex-col gap-1 px-2 text-xs ${tab === item.key ? "btn-primary" : ""}`}
             onClick={() => setTab(item.key)}
-            title={item.label}
+            title={t.tabs[item.key]}
           >
             {item.icon}
-            {item.label}
+            {t.tabs[item.key]}
           </button>
         ))}
       </nav>
@@ -283,6 +316,7 @@ export default function Page() {
         />
       )}
     </main>
+    </I18nContext.Provider>
   );
 }
 
@@ -299,6 +333,8 @@ function Dashboard({
   lastBackupAt: string;
   onNew: () => void;
 }) {
+  const t = useT();
+  const d = t.dashboard;
   const [probePrice, setProbePrice] = useState(String(Math.round(budget.comfortablePrice)));
   useEffect(() => {
     setProbePrice(String(Math.round(budget.comfortablePrice)));
@@ -315,58 +351,58 @@ function Dashboard({
       <div className="panel">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold">预算驾驶舱</h2>
-            <p className="text-sm text-ink/65">当前情景：{activeScenario(setting).name}</p>
+            <h2 className="text-xl font-bold">{d.title}</h2>
+            <p className="text-sm text-ink/65">{d.currentScenario}: {t.scenarios[scenario.key]}</p>
           </div>
           <button className="btn btn-primary" onClick={onNew}>
-            <Plus size={18} /> 新建看房
+            <Plus size={18} /> {d.newViewing}
           </button>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <ExplainedMetric
-            label="贷款上限"
+            label={d.loanLimit}
             value={money.format(budget.loanLimit)}
-            detail={`AIP ${money.format(scenario.aipLoan)} / 最大 LTV ${percent.format(scenario.maxLtv)} = ${money.format(budget.loanLimit)}`}
+            detail={d.loanLimitDetail(money.format(scenario.aipLoan), percent.format(scenario.maxLtv), money.format(budget.loanLimit))}
           />
           <ExplainedMetric
-            label="现金上限"
+            label={d.cashLimit}
             value={money.format(budget.cashLimit)}
-            detail={`(${money.format(scenario.savings)} - 交易成本 ${money.format(transactionCosts)} - 缓冲 ${money.format(scenario.targetCashBuffer)}) / (首付比例 ${percent.format(1 - scenario.maxLtv)} + 印花税 ${percent.format(scenario.stampDutyRate)}) = ${money.format(budget.cashLimit)}`}
+            detail={d.cashLimitDetail(money.format(scenario.savings), money.format(transactionCosts), money.format(scenario.targetCashBuffer), percent.format(1 - scenario.maxLtv), percent.format(scenario.stampDutyRate), money.format(budget.cashLimit))}
           />
           <ExplainedMetric
-            label="绝对上限"
+            label={d.absoluteLimit}
             value={money.format(budget.absoluteLimit)}
-            detail={`min(贷款上限 ${money.format(budget.loanLimit)}, 现金上限 ${money.format(budget.cashLimit)}) = ${money.format(budget.absoluteLimit)}`}
+            detail={d.absoluteLimitDetail(money.format(budget.loanLimit), money.format(budget.cashLimit), money.format(budget.absoluteLimit))}
           />
           <ExplainedMetric
-            label="舒适买入价"
+            label={d.comfortablePrice}
             value={money.format(budget.comfortablePrice)}
-            detail={`绝对上限 ${money.format(budget.absoluteLimit)} - 当前情景拉伸额度 ${money.format(scenario.stretchAmount)} = ${money.format(budget.comfortablePrice)}`}
+            detail={d.comfortableDetail(money.format(budget.absoluteLimit), money.format(scenario.stretchAmount), money.format(budget.comfortablePrice))}
           />
         </div>
         <div className="mt-4 grid gap-3 rounded-md bg-white p-3 sm:grid-cols-[1fr_1fr_1fr]">
-          <NumberField label="剩余现金测算房价" value={probePrice} onChange={setProbePrice} />
+          <NumberField label={d.probePriceLabel} value={probePrice} onChange={setProbePrice} />
           <ExplainedMetric
-            label="剩余现金预测"
+            label={d.remainingCashForecast}
             value={money.format(probeBudget.remainingCashAtPrice)}
-            detail={`存款 ${money.format(scenario.savings)} - 交易成本 ${money.format(transactionCosts)} - 印花税 ${money.format(probePriceValue * scenario.stampDutyRate)} - 所需首付 ${money.format(probeDeposit)} = ${money.format(probeBudget.remainingCashAtPrice)}。所需贷款按 min(AIP, 房价 x LTV) 计算：${money.format(probeLoan)}。`}
+            detail={d.remainingCashDetail(money.format(scenario.savings), money.format(transactionCosts), money.format(probePriceValue * scenario.stampDutyRate), money.format(probeDeposit), money.format(probeBudget.remainingCashAtPrice), money.format(probeLoan))}
           />
           <ExplainedMetric
-            label="预算状态"
+            label={d.budgetStatus}
             value={probeBudget.status}
-            detail={`Comfortable: <= ${money.format(budget.comfortablePrice)}；${scenario.key === "stretch" ? "Stretch" : "Within limit"}: <= ${money.format(budget.absoluteLimit)}；Over budget: > ${money.format(budget.absoluteLimit)}。`}
+            detail={d.budgetStatusDetail(money.format(budget.comfortablePrice), scenario.key === "stretch" ? "Stretch" : "Within limit", money.format(budget.absoluteLimit))}
           />
         </div>
         <div className="mt-4 rounded-md bg-moss/10 p-3 text-sm text-ink/75">
-          剩余现金以具体房价即时重算。低于缓冲显示 High 红旗，低于 0 显示 Critical 红旗。
+          {d.cashNote}
         </div>
       </div>
       <aside className="panel">
-        <h2 className="text-xl font-bold">近期状态</h2>
+        <h2 className="text-xl font-bold">{d.recentStatus}</h2>
         <div className="mt-4 grid gap-3">
-          <Metric label="看房记录" value={`${listings.length} 套`} />
-          <Metric label="未解决红旗" value={`${openFlags.length} 项`} />
-          <Metric label="最近备份" value={lastBackupAt ? new Date(lastBackupAt).toLocaleString() : "从未备份"} />
+          <Metric label={d.viewings} value={d.countListings(listings.length)} />
+          <Metric label={d.openFlags} value={d.countFlags(openFlags.length)} />
+          <Metric label={d.lastBackup} value={lastBackupAt ? new Date(lastBackupAt).toLocaleString() : d.neverBackedUp} />
         </div>
       </aside>
     </section>
@@ -384,6 +420,8 @@ function Streets({
   onSaveStreet: (street: StreetProfile) => Promise<void>;
   onPick: (streetKey: string) => void;
 }) {
+  const t = useT();
+  const s = t.streets;
   const [selectedKey, setSelectedKey] = useState("");
   const [notesDraft, setNotesDraft] = useState("");
   const [page, setPage] = useState(1);
@@ -412,7 +450,7 @@ function Streets({
       setStreetPage(next);
       setPage(next.page);
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "街道列表加载失败");
+      setError(loadError instanceof Error ? loadError.message : s.loadFailed);
     } finally {
       setLoading(false);
     }
@@ -451,20 +489,20 @@ function Streets({
   return (
     <section className="grid gap-4">
       <div className="panel grid gap-3 sm:grid-cols-4">
-        <Select label="区域" value={filter.region} options={["All", "Coosan", "East Bank", "West Bank", "Monksland", "Other"]} onChange={(region) => updateFilter({ region })} />
-        <Select label="最低街道等级" value={filter.grade} options={["S", "A", "B", "C", "Watch"]} onChange={(grade) => updateFilter({ grade })} />
-        <Select label="房型价带" value={filter.beds} options={["3", "4"]} onChange={(beds) => updateFilter({ beds })} />
-        <NumberField label="最高价带" value={filter.maxBudget} onChange={(maxBudget) => updateFilter({ maxBudget })} />
+        <Select label={s.region} value={filter.region} options={["All", "Coosan", "East Bank", "West Bank", "Monksland", "Other"]} onChange={(region) => updateFilter({ region })} />
+        <Select label={s.minGrade} value={filter.grade} options={["S", "A", "B", "C", "Watch"]} onChange={(grade) => updateFilter({ grade })} />
+        <Select label={s.bedBand} value={filter.beds} options={["3", "4"]} onChange={(beds) => updateFilter({ beds })} />
+        <NumberField label={s.maxBand} value={filter.maxBudget} onChange={(maxBudget) => updateFilter({ maxBudget })} />
       </div>
       <div className="panel flex flex-col gap-3 text-sm text-ink/70 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          {loading ? "正在加载街道..." : `显示 ${pageStart}-${pageEnd} / ${streetPage.total} 条`}
+          {loading ? s.loading : s.showing(pageStart, pageEnd, streetPage.total)}
           {error && <span className="ml-2 text-clay">{error}</span>}
         </div>
         <div className="flex items-center gap-2">
-          <button className="btn" disabled={loading || streetPage.page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>上一页</button>
+          <button className="btn" disabled={loading || streetPage.page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>{s.prev}</button>
           <span className="min-w-16 text-center">{streetPage.page} / {totalPages}</span>
-          <button className="btn" disabled={loading || streetPage.page >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))}>下一页</button>
+          <button className="btn" disabled={loading || streetPage.page >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))}>{s.next}</button>
         </div>
       </div>
       <div className="grid gap-3 lg:grid-cols-[0.78fr_1.22fr]">
@@ -474,15 +512,15 @@ function Streets({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-lg font-bold">{street.name}</h3>
-                <p className="text-sm text-ink/65">{street.region} · {street.streetGrade} · {street.commuteMinutes} 分钟</p>
+                <p className="text-sm text-ink/65">{street.region} · {street.streetGrade} · {street.commuteMinutes} {s.minutes}</p>
               </div>
-              <button className="btn" onClick={(event) => { event.stopPropagation(); onPick(street.selectKey); }}>用于看房</button>
+              <button className="btn" onClick={(event) => { event.stopPropagation(); onPick(street.selectKey); }}>{s.useForViewing}</button>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
-              <Metric label="3 房护栏" value={`${money.format(street.bed3Low)}-${money.format(street.bed3High)}`} />
-              <Metric label="4 房护栏" value={`${money.format(street.bed4Low)}-${money.format(street.bed4High)}`} />
-              <Metric label="地段/通勤" value={`${street.locationScore}/5 · ${street.commuteScore}/5`} />
-              <Metric label="新房竞争" value={street.newBuildCompare} />
+              <Metric label={s.guard3} value={`${money.format(street.bed3Low)}-${money.format(street.bed3High)}`} />
+              <Metric label={s.guard4} value={`${money.format(street.bed4Low)}-${money.format(street.bed4High)}`} />
+              <Metric label={s.locationCommute} value={`${street.locationScore}/5 · ${street.commuteScore}/5`} />
+              <Metric label={s.newBuildCompare} value={street.newBuildCompare} />
             </div>
             <p className="mt-3 text-sm text-ink/70">{street.planningRiskDetail}</p>
             <ul className="mt-3 space-y-1 text-sm text-ink/75">
@@ -490,7 +528,7 @@ function Streets({
             </ul>
           </article>
         ))}
-        {!loading && streetPage.items.length === 0 && <div className="panel text-sm text-ink/70">没有符合当前筛选条件的街道。</div>}
+        {!loading && streetPage.items.length === 0 && <div className="panel text-sm text-ink/70">{s.noStreets}</div>}
         </div>
         {selectedStreet && (
           <article className="panel">
@@ -498,55 +536,55 @@ function Streets({
               <div>
                 <h2 className="text-xl font-bold">{selectedStreet.name}</h2>
                 <p className="text-sm text-ink/65">
-                  {selectedStreet.streetGrade} 级 · {selectedStreet.region} · 最近核对 {selectedStreet.lastReviewedAt}
+                  {selectedStreet.streetGrade} {s.grade} · {selectedStreet.region} · {s.lastReviewed} {selectedStreet.lastReviewedAt}
                 </p>
               </div>
-              <button className="btn btn-primary" onClick={() => onPick(selectedStreet.selectKey)}>用于看房</button>
+              <button className="btn btn-primary" onClick={() => onPick(selectedStreet.selectKey)}>{s.useForViewing}</button>
             </div>
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <Metric label="3 房价带 / 参考面积" value={`${money.format(selectedStreet.bed3Low)}-${money.format(selectedStreet.bed3High)} · ${selectedStreet.bed3RefSqm} m²`} />
-              <Metric label="4 房价带 / 参考面积" value={`${money.format(selectedStreet.bed4Low)}-${money.format(selectedStreet.bed4High)} · ${selectedStreet.bed4RefSqm} m²`} />
-              <Metric label="新房竞争" value={selectedStreet.newBuildCompare} />
-              <Metric label="证据强度" value={selectedStreet.evidenceStrength} />
+              <Metric label={s.band3RefArea} value={`${money.format(selectedStreet.bed3Low)}-${money.format(selectedStreet.bed3High)} · ${selectedStreet.bed3RefSqm} m²`} />
+              <Metric label={s.band4RefArea} value={`${money.format(selectedStreet.bed4Low)}-${money.format(selectedStreet.bed4High)} · ${selectedStreet.bed4RefSqm} m²`} />
+              <Metric label={s.newBuildCompare} value={selectedStreet.newBuildCompare} />
+              <Metric label={s.evidenceStrength} value={selectedStreet.evidenceStrength} />
             </div>
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <Metric label="常见房龄" value={selectedStreet.typicalBuildEra.join(" / ")} />
-              <Metric label="常见 BER" value={selectedStreet.typicalBER.join(" / ")} />
-              <Metric label="花园 / 通勤" value={`${selectedStreet.typicalGarden} · ${selectedStreet.commuteScore}/5`} />
-              <Metric label="停车" value="逐户现场确认" />
+              <Metric label={s.typicalEra} value={selectedStreet.typicalBuildEra.join(" / ")} />
+              <Metric label={s.typicalBer} value={selectedStreet.typicalBER.join(" / ")} />
+              <Metric label={s.gardenCommute} value={`${selectedStreet.typicalGarden} · ${selectedStreet.commuteScore}/5`} />
+              <Metric label={s.parking} value={s.parkingValue} />
             </div>
 
             <div className="mt-4 rounded-md bg-white p-3 text-sm">
-              <h3 className="font-bold">规划与道路</h3>
-              <p className="mt-1 text-ink/70">风险标签：{selectedStreet.planningRisk.join(" / ")}</p>
-              <p className="mt-1 text-ink/75">{selectedStreet.planningRiskDetail || "暂无已核实项目。"}</p>
+              <h3 className="font-bold">{s.planningAndRoads}</h3>
+              <p className="mt-1 text-ink/70">{s.riskTags}: {selectedStreet.planningRisk.join(" / ")}</p>
+              <p className="mt-1 text-ink/75">{selectedStreet.planningRiskDetail || s.noPlanning}</p>
             </div>
 
             <div className="mt-4 rounded-md bg-white p-3 text-sm">
-              <h3 className="font-bold">PPR 对照</h3>
+              <h3 className="font-bold">{s.pprCompare}</h3>
               <div className="mt-2 grid gap-2">
                 {selectedPpr.map((item) => (
                   <div key={item.id} className="rounded-md border border-ink/10 p-2">
                     <div className="font-semibold">{item.address}</div>
-                    <div className="text-ink/65">{item.date} · {money.format(item.price)} · {item.bedrooms} 房</div>
+                    <div className="text-ink/65">{item.date} · {money.format(item.price)} · {item.bedrooms} {s.beds}</div>
                   </div>
                 ))}
-                {selectedPpr.length === 0 && <p className="text-ink/70">暂无该街 PPR 样本，报价前补近期成交。</p>}
+                {selectedPpr.length === 0 && <p className="text-ink/70">{s.noPpr}</p>}
               </div>
             </div>
 
             <label className="field mt-4">
-              <span className="label">用户观察</span>
+              <span className="label">{s.buyerNotes}</span>
               <textarea className="input min-h-24" value={notesDraft} onChange={(event) => setNotesDraft(event.target.value)} />
             </label>
             <button className="btn" onClick={() => void saveStreetNotes({ ...selectedStreet, buyerNotes: notesDraft, lastReviewedAt: new Date().toISOString().slice(0, 10) })}>
-              <Save size={18} /> 保存观察
+              <Save size={18} /> {s.saveNotes}
             </button>
 
             <div className="mt-4 rounded-md bg-moss/10 p-3 text-sm">
-              <h3 className="font-bold">该街看房必查</h3>
+              <h3 className="font-bold">{s.mustCheck}</h3>
               <ul className="mt-2 space-y-1 text-ink/75">
                 {selectedStreet.checklist.map((item) => <li key={item}>· {item}</li>)}
               </ul>
@@ -577,6 +615,8 @@ function ListingEditor({
   onDelete: (id: string) => void;
   onFresh: () => void;
 }) {
+  const t = useT();
+  const l = t.listing;
   const streetPpr = ppr.filter((item) => item.streetKey === draft.streetKey);
   const visibleStreetPpr = streetPpr.slice(0, 10);
   const update = (patch: Partial<Listing>) => setDraft({ ...draft, ...patch });
@@ -585,69 +625,70 @@ function ListingEditor({
     <section className="grid gap-4 lg:grid-cols-[1fr_0.85fr]">
       <form className="panel grid gap-3" onSubmit={(event) => { event.preventDefault(); void onSave(draft); }}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-xl font-bold">看房现场录入</h2>
+          <h2 className="text-xl font-bold">{l.title}</h2>
           <div className="flex gap-2">
-            <button type="button" className="btn" onClick={onFresh}><Plus size={18} /> 新记录</button>
-            <button type="button" className="btn text-clay" onClick={() => void onDelete(draft.id)}><Trash2 size={18} /> 删除</button>
+            <button type="button" className="btn" onClick={onFresh}><Plus size={18} /> {l.newRecord}</button>
+            <button type="button" className="btn text-clay" onClick={() => void onDelete(draft.id)}><Trash2 size={18} /> {l.delete}</button>
             <button className="btn btn-primary" disabled={needsRejectedReason && draft.rejectedReasons.length === 0}>
-              <Save size={18} /> 保存
+              <Save size={18} /> {l.save}
             </button>
           </div>
         </div>
         {needsRejectedReason && draft.rejectedReasons.length === 0 && (
-          <p className="rounded-md bg-clay/15 p-3 text-sm text-clay">标记为放弃、撤回或不推进时，至少选择一个原因。</p>
+          <p className="rounded-md bg-clay/15 p-3 text-sm text-clay">{l.reasonRequired}</p>
         )}
         <div className="grid gap-3 sm:grid-cols-2">
-          <TextField label="地址" value={draft.address} onChange={(address) => update({ address })} />
-          <TextField label="链接" value={draft.listingUrl ?? ""} onChange={(listingUrl) => update({ listingUrl })} />
-          <Select label="街道" value={draft.streetKey} options={streets.map((street) => street.selectKey)} labels={Object.fromEntries(streets.map((street) => [street.selectKey, street.name]))} onChange={(streetKey) => update({ streetKey })} />
-          <TextField label="日期" type="date" value={draft.visitDate} onChange={(visitDate) => update({ visitDate })} />
-          <NumberField label="报价" value={String(draft.listingPrice || "")} onChange={(value) => update({ listingPrice: Number(value || 0) })} />
-          <Select label="卧室" value={String(draft.bedrooms)} options={optionSets.bedrooms} onChange={(value) => update({ bedrooms: value === "unknown" ? "unknown" : Number(value) as Listing["bedrooms"] })} />
-          <Select label="房型" value={draft.propertyType} options={optionSets.propertyType} onChange={(propertyType) => update({ propertyType })} />
-          <NumberField label="面积 m²" value={draft.sqm ? String(draft.sqm) : ""} placeholder="Unknown 留空" onChange={(value) => update({ sqm: value ? Number(value) : undefined })} />
-          <Select label="BER" value={draft.ber} options={optionSets.ber} onChange={(ber) => update({ ber })} />
-          <Select label="供暖" value={draft.heating} options={optionSets.heating} onChange={(heating) => update({ heating })} />
-          <Select label="翻修" value={draft.renovation} options={optionSets.renovation} onChange={(renovation) => update({ renovation })} />
-          <Select label="花园" value={draft.garden} options={optionSets.garden} onChange={(garden) => update({ garden })} />
-          <Select label="朝向" value={draft.gardenOrientation} options={optionSets.orientation} onChange={(gardenOrientation) => update({ gardenOrientation })} />
-          <Select label="停车" value={draft.parking} options={optionSets.parking} onChange={(parking) => update({ parking })} />
-          <Select label="采光" value={draft.light} options={optionSets.impression} onChange={(light) => update({ light })} />
-          <Select label="噪音" value={draft.noise} options={optionSets.noise} onChange={(noise) => update({ noise })} />
-          <Select label="邻里" value={draft.neighbourImpression} options={["unknown", "positive", "neutral", "concern"]} onChange={(neighbourImpression) => update({ neighbourImpression })} />
-          <Select label="布局" value={String(draft.layoutScore)} options={["unknown", "1", "2", "3", "4", "5"]} onChange={(value) => update({ layoutScore: value === "unknown" ? "unknown" : Number(value) as Listing["layoutScore"] })} />
-          <Select label="转售" value={String(draft.resaleScore)} options={["unknown", "1", "2", "3", "4", "5"]} onChange={(value) => update({ resaleScore: value === "unknown" ? "unknown" : Number(value) as Listing["resaleScore"] })} />
-          <Select label="规划" value={draft.planningRisk} options={optionSets.planning} onChange={(planningRisk) => update({ planningRisk })} />
-          <NumberField label="维修 €" value={draft.repairCost ? String(draft.repairCost) : ""} placeholder="Unknown 留空" onChange={(value) => update({ repairCost: value ? Number(value) : undefined })} />
-          <NumberField label="挂牌天" value={draft.daysOnMarket ? String(draft.daysOnMarket) : ""} placeholder="Unknown 留空" onChange={(value) => update({ daysOnMarket: value ? Number(value) : undefined })} />
-          <Select label="热度" value={draft.viewingHeat} options={optionSets.heat} onChange={(viewingHeat) => update({ viewingHeat })} />
-          <Select label="状态" value={draft.offerStatus} options={optionSets.status} onChange={(offerStatus) => update({ offerStatus })} />
+          <TextField label={l.address} value={draft.address} onChange={(address) => update({ address })} />
+          <TextField label={l.url} value={draft.listingUrl ?? ""} onChange={(listingUrl) => update({ listingUrl })} />
+          <Select label={l.street} value={draft.streetKey} options={streets.map((street) => street.selectKey)} labels={Object.fromEntries(streets.map((street) => [street.selectKey, street.name]))} onChange={(streetKey) => update({ streetKey })} />
+          <TextField label={l.date} type="date" value={draft.visitDate} onChange={(visitDate) => update({ visitDate })} />
+          <NumberField label={l.price} value={String(draft.listingPrice || "")} onChange={(value) => update({ listingPrice: Number(value || 0) })} />
+          <Select label={l.bedrooms} value={String(draft.bedrooms)} options={optionSets.bedrooms} onChange={(value) => update({ bedrooms: value === "unknown" ? "unknown" : Number(value) as Listing["bedrooms"] })} />
+          <Select label={l.propertyType} value={draft.propertyType} options={optionSets.propertyType} onChange={(propertyType) => update({ propertyType })} />
+          <NumberField label={l.area} value={draft.sqm ? String(draft.sqm) : ""} placeholder={l.areaPlaceholder} onChange={(value) => update({ sqm: value ? Number(value) : undefined })} />
+          <Select label={l.ber} value={draft.ber} options={optionSets.ber} onChange={(ber) => update({ ber })} />
+          <Select label={l.heating} value={draft.heating} options={optionSets.heating} onChange={(heating) => update({ heating })} />
+          <Select label={l.renovation} value={draft.renovation} options={optionSets.renovation} onChange={(renovation) => update({ renovation })} />
+          <Select label={l.garden} value={draft.garden} options={optionSets.garden} onChange={(garden) => update({ garden })} />
+          <Select label={l.orientation} value={draft.gardenOrientation} options={optionSets.orientation} onChange={(gardenOrientation) => update({ gardenOrientation })} />
+          <Select label={l.parking} value={draft.parking} options={optionSets.parking} onChange={(parking) => update({ parking })} />
+          <Select label={l.light} value={draft.light} options={optionSets.impression} onChange={(light) => update({ light })} />
+          <Select label={l.noise} value={draft.noise} options={optionSets.noise} onChange={(noise) => update({ noise })} />
+          <Select label={l.neighbour} value={draft.neighbourImpression} options={["unknown", "positive", "neutral", "concern"]} onChange={(neighbourImpression) => update({ neighbourImpression })} />
+          <Select label={l.layout} value={String(draft.layoutScore)} options={["unknown", "1", "2", "3", "4", "5"]} onChange={(value) => update({ layoutScore: value === "unknown" ? "unknown" : Number(value) as Listing["layoutScore"] })} />
+          <Select label={l.resale} value={String(draft.resaleScore)} options={["unknown", "1", "2", "3", "4", "5"]} onChange={(value) => update({ resaleScore: value === "unknown" ? "unknown" : Number(value) as Listing["resaleScore"] })} />
+          <Select label={l.planning} value={draft.planningRisk} options={optionSets.planning} onChange={(planningRisk) => update({ planningRisk })} />
+          <NumberField label={l.repair} value={draft.repairCost ? String(draft.repairCost) : ""} placeholder={l.repairPlaceholder} onChange={(value) => update({ repairCost: value ? Number(value) : undefined })} />
+          <NumberField label={l.daysOnMarket} value={draft.daysOnMarket ? String(draft.daysOnMarket) : ""} placeholder={l.areaPlaceholder} onChange={(value) => update({ daysOnMarket: value ? Number(value) : undefined })} />
+          <Select label={l.heat} value={draft.viewingHeat} options={optionSets.heat} onChange={(viewingHeat) => update({ viewingHeat })} />
+          <Select label={l.status} value={draft.offerStatus} options={optionSets.status} onChange={(offerStatus) => update({ offerStatus })} />
         </div>
         {needsRejectedReason && (
           <CheckboxGroup
-            label="放弃原因"
+            label={l.rejectedReasons}
             values={draft.rejectedReasons}
             options={optionSets.rejectedReasons}
+            labels={t.rejectedReasons}
             onChange={(rejectedReasons) => update({ rejectedReasons })}
           />
         )}
         <Checklist listing={draft} onChange={update} />
         <label className="field">
-          <span className="label">个人笔记</span>
+          <span className="label">{l.personalNotes}</span>
           <textarea className="input min-h-28" value={draft.personalNotes ?? ""} onChange={(event) => update({ personalNotes: event.target.value })} />
         </label>
       </form>
       <aside className="grid gap-4">
         <EvaluationCard evaluation={evaluation} />
         <div className="panel">
-          <h3 className="text-lg font-bold">PPR 对照</h3>
-          {streetPpr.length < 3 && <p className="mt-2 rounded-md bg-clay/15 p-2 text-sm text-clay">证据不足：少于 3 笔可比成交。</p>}
-          {streetPpr.length > 10 && <p className="mt-2 text-sm text-ink/60">仅显示最近 10 条，共 {streetPpr.length} 条。</p>}
+          <h3 className="text-lg font-bold">{l.pprCompare}</h3>
+          {streetPpr.length < 3 && <p className="mt-2 rounded-md bg-clay/15 p-2 text-sm text-clay">{l.pprInsufficient}</p>}
+          {streetPpr.length > 10 && <p className="mt-2 text-sm text-ink/60">{l.pprShowingRecent(streetPpr.length)}</p>}
           <div className="mt-3 grid gap-2">
             {visibleStreetPpr.map((item) => (
               <div key={item.id} className="rounded-md border border-ink/10 bg-white p-3 text-sm">
                 <div className="font-semibold">{item.address}</div>
-                <div className="text-ink/65">{item.date} · {money.format(item.price)} · {item.bedrooms} 房</div>
+                <div className="text-ink/65">{item.date} · {money.format(item.price)} · {item.bedrooms} {l.beds}</div>
               </div>
             ))}
           </div>
@@ -658,26 +699,28 @@ function ListingEditor({
 }
 
 function EvaluationCard({ evaluation }: { evaluation: ReturnType<typeof evaluateListing> }) {
+  const t = useT();
+  const e = t.evaluation;
   return (
     <div className="panel">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-lg font-bold">实时结论：{evaluation.conclusion}</h3>
-          <p className="text-sm text-ink/70">总分 {evaluation.score} / 100 · 等级 {evaluation.grade}</p>
+          <h3 className="text-lg font-bold">{e.conclusion}: {evaluation.conclusion}</h3>
+          <p className="text-sm text-ink/70">{e.score} {evaluation.score} / 100 · {e.grade} {evaluation.grade}</p>
         </div>
         <span className={`rounded-md px-2 py-1 text-sm font-bold ${evaluation.budget.status === "Over budget" ? "bg-clay/15 text-clay" : "bg-moss/15 text-moss"}`}>
           {evaluation.budget.status}
         </span>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
-        <Metric label="模型合理价" value={money.format(evaluation.modelFairPrice)} />
-        <Metric label="试探价" value={money.format(evaluation.probePrice)} />
-        <Metric label="建议最高价" value={money.format(evaluation.suggestedMaxPrice)} />
-        <Metric label="剩余现金" value={money.format(evaluation.budget.remainingCashAtPrice)} />
+        <Metric label={e.modelFairPrice} value={money.format(evaluation.modelFairPrice)} />
+        <Metric label={e.probePrice} value={money.format(evaluation.probePrice)} />
+        <Metric label={e.suggestedMaxPrice} value={money.format(evaluation.suggestedMaxPrice)} />
+        <Metric label={e.remainingCash} value={money.format(evaluation.budget.remainingCashAtPrice)} />
       </div>
       <div className="mt-3 rounded-md bg-white p-3 text-sm">
-        <p><strong>理由：</strong>{evaluation.reasons}</p>
-        <p className="mt-1"><strong>下一步：</strong>{evaluation.nextStep}</p>
+        <p><strong>{e.reasons}: </strong>{evaluation.reasons}</p>
+        <p className="mt-1"><strong>{e.nextStep}: </strong>{evaluation.nextStep}</p>
       </div>
       <div className="mt-3 grid gap-2">
         {evaluation.flags.map((flag) => <FlagPill key={flag.id} flag={flag} />)}
@@ -693,6 +736,8 @@ function Flags({
   evaluations: Array<{ listing: Listing; evaluation: ReturnType<typeof evaluateListing> }>;
   onStatusChange: (listing: Listing) => void;
 }) {
+  const t = useT();
+  const f = t.flags;
   const [severity, setSeverity] = useState("All");
   const rows = evaluations.flatMap(({ listing, evaluation }) =>
     evaluation.flags.map((flagItem) => ({ listing, flag: flagItem }))
@@ -700,23 +745,23 @@ function Flags({
   return (
     <section className="grid gap-4">
       <div className="panel flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-bold">红旗待办</h2>
-        <Select label="过滤" value={severity} options={["All", "Critical", "High", "Medium", "Info"]} onChange={setSeverity} />
+        <h2 className="text-xl font-bold">{f.title}</h2>
+        <Select label={f.filter} value={severity} options={["All", "Critical", "High", "Medium", "Info"]} onChange={setSeverity} />
       </div>
       <div className="grid gap-3">
         {rows.map(({ listing, flag }) => (
           <article key={`${listing.id}-${flag.id}`} className="panel">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
-                <p className="text-sm text-ink/65">{listing.address || "未命名房源"}</p>
+                <p className="text-sm text-ink/65">{listing.address || f.unnamed}</p>
                 <FlagPill flag={flag} />
                 <p className="mt-2 text-sm text-ink/75">{flag.action}</p>
               </div>
               <Select
-                label="状态"
+                label={f.status}
                 value={listing.flagStatus[flag.id] ?? "unverified"}
                 options={["unverified", "verified", "accepted", "abandoned"]}
-                labels={{ unverified: "仍未核实", verified: "已核实", accepted: "已接受风险", abandoned: "放弃" }}
+                labels={f.statusLabels}
                 onChange={(value) => onStatusChange({ ...listing, flagStatus: { ...listing.flagStatus, [flag.id]: value as Listing["flagStatus"][string] } })}
               />
             </div>
@@ -734,25 +779,27 @@ function Watchlist({
   evaluations: Array<{ listing: Listing; street: StreetProfile; evaluation: ReturnType<typeof evaluateListing> }>;
   onEdit: (listing: Listing) => void;
 }) {
-  const shortlist = evaluations
-    .filter((item) => item.listing.starred || item.evaluation.grade === "A" || item.evaluation.grade === "B")
-    .sort((a, b) => b.evaluation.score - a.evaluation.score);
+  const t = useT();
+  const w = t.watchlist;
+const shortlist = [...evaluations].sort(
+  (a, b) => b.evaluation.score - a.evaluation.score
+);
   return (
     <section className="grid gap-3">
       {shortlist.map(({ listing, street, evaluation }) => (
         <article key={listing.id} className="panel">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <h3 className="text-lg font-bold">{listing.address || "未命名房源"}</h3>
+              <h3 className="text-lg font-bold">{listing.address || w.unnamed}</h3>
               <p className="text-sm text-ink/65">{street.name} · {money.format(listing.listingPrice)} · {evaluation.grade} / {evaluation.score}</p>
               <p className="mt-2 text-sm text-ink/75">{evaluation.reasons}</p>
-              {listing.rejectedReasons.length > 0 && <p className="mt-2 text-sm text-clay">放弃原因：{listing.rejectedReasons.join("、")}</p>}
+              {listing.rejectedReasons.length > 0 && <p className="mt-2 text-sm text-clay">{w.droppedReasons}: {listing.rejectedReasons.map((reason) => t.rejectedReasons[reason as keyof typeof t.rejectedReasons] ?? reason).join(t.valuation.reasonJoin)}</p>}
             </div>
-            <button className="btn" onClick={() => onEdit(listing)}>打开</button>
+            <button className="btn" onClick={() => onEdit(listing)}>{w.open}</button>
           </div>
         </article>
       ))}
-      {shortlist.length === 0 && <div className="panel text-sm text-ink/70">暂无 A/B 级或标星房源。</div>}
+      {shortlist.length === 0 && <div className="panel text-sm text-ink/70">{w.empty}</div>}
     </section>
   );
 }
@@ -768,14 +815,16 @@ function SettingsPanel({
   onSaveSetting: (setting: BuyerSetting) => void;
   onSaveParams: (params: GeneralParams) => void;
 }) {
+  const t = useT();
+  const c = t.settings;
   const weights = normalizedWeights(setting.preferences);
   return (
     <section className="grid gap-4 lg:grid-cols-2">
       <div className="panel grid gap-3">
-        <h2 className="text-xl font-bold">偏好滑块</h2>
+        <h2 className="text-xl font-bold">{c.preferenceSliders}</h2>
         {Object.entries(setting.preferences).map(([key, value]) => (
           <label key={key} className="field">
-            <span className="label">{key} · 归一权重 {Math.round(weights[key as keyof typeof weights])}%</span>
+            <span className="label">{key} · {c.normalizedWeight} {Math.round(weights[key as keyof typeof weights])}%</span>
             <input
               className="accent-moss"
               type="range"
@@ -788,25 +837,25 @@ function SettingsPanel({
         ))}
       </div>
       <div className="panel grid gap-3">
-        <h2 className="text-xl font-bold">硬规则与估价参数</h2>
-        <Select label="最低 BER" value={setting.hardRules.minBer} options={["A", "B", "C", "D", "E", "F", "G"]} onChange={(minBer) => onSaveSetting({ ...setting, hardRules: { ...setting.hardRules, minBer: minBer as BuyerSetting["hardRules"]["minBer"] } })} />
-        <Select label="最低卧室" value={String(setting.hardRules.minBedrooms)} options={["2", "3", "4", "5"]} onChange={(value) => onSaveSetting({ ...setting, hardRules: { ...setting.hardRules, minBedrooms: Number(value) as BuyerSetting["hardRules"]["minBedrooms"] } })} />
-        <Select label="最低花园" value={setting.hardRules.minGarden} options={["very_small", "small", "medium", "large", "very_large"]} onChange={(minGarden) => onSaveSetting({ ...setting, hardRules: { ...setting.hardRules, minGarden: minGarden as BuyerSetting["hardRules"]["minGarden"] } })} />
-        <NumberField label="维修红旗阈值" value={String(setting.hardRules.repairRedFlagThreshold)} onChange={(value) => onSaveSetting({ ...setting, hardRules: { ...setting.hardRules, repairRedFlagThreshold: Number(value || 0) } })} />
-        <NumberField label="每平方米调整额" value={String(params.sqmAdjustPerUnit)} onChange={(value) => onSaveParams({ ...params, sqmAdjustPerUnit: Number(value || 0) })} />
-        <NumberField label="试探价折让" value={String(params.probePriceDiscount)} onChange={(value) => onSaveParams({ ...params, probePriceDiscount: Number(value || 0) })} />
-        <NumberField label="最高价弹性" value={String(params.maxPriceElasticity)} onChange={(value) => onSaveParams({ ...params, maxPriceElasticity: Number(value || 0) })} />
+        <h2 className="text-xl font-bold">{c.hardRulesTitle}</h2>
+        <Select label={c.minBer} value={setting.hardRules.minBer} options={["A", "B", "C", "D", "E", "F", "G"]} onChange={(minBer) => onSaveSetting({ ...setting, hardRules: { ...setting.hardRules, minBer: minBer as BuyerSetting["hardRules"]["minBer"] } })} />
+        <Select label={c.minBedrooms} value={String(setting.hardRules.minBedrooms)} options={["2", "3", "4", "5"]} onChange={(value) => onSaveSetting({ ...setting, hardRules: { ...setting.hardRules, minBedrooms: Number(value) as BuyerSetting["hardRules"]["minBedrooms"] } })} />
+        <Select label={c.minGarden} value={setting.hardRules.minGarden} options={["very_small", "small", "medium", "large", "very_large"]} onChange={(minGarden) => onSaveSetting({ ...setting, hardRules: { ...setting.hardRules, minGarden: minGarden as BuyerSetting["hardRules"]["minGarden"] } })} />
+        <NumberField label={c.repairThreshold} value={String(setting.hardRules.repairRedFlagThreshold)} onChange={(value) => onSaveSetting({ ...setting, hardRules: { ...setting.hardRules, repairRedFlagThreshold: Number(value || 0) } })} />
+        <NumberField label={c.sqmAdjust} value={String(params.sqmAdjustPerUnit)} onChange={(value) => onSaveParams({ ...params, sqmAdjustPerUnit: Number(value || 0) })} />
+        <NumberField label={c.probeDiscount} value={String(params.probePriceDiscount)} onChange={(value) => onSaveParams({ ...params, probePriceDiscount: Number(value || 0) })} />
+        <NumberField label={c.maxElasticity} value={String(params.maxPriceElasticity)} onChange={(value) => onSaveParams({ ...params, maxPriceElasticity: Number(value || 0) })} />
       </div>
       <div className="panel grid gap-3 lg:col-span-2">
-        <h2 className="text-xl font-bold">预算情景</h2>
+        <h2 className="text-xl font-bold">{c.scenariosTitle}</h2>
         <div className="grid gap-3 lg:grid-cols-3">
           {setting.scenarios.map((scenario) => (
             <div key={scenario.key} className="rounded-md border border-ink/10 bg-white p-3">
-              <h3 className="font-bold">{scenario.name}</h3>
-              <NumberField label="AIP" value={String(scenario.aipLoan)} onChange={(value) => saveScenario(setting, scenario.key, { aipLoan: Number(value || 0) }, onSaveSetting)} />
-              <NumberField label="可动用存款" value={String(scenario.savings)} onChange={(value) => saveScenario(setting, scenario.key, { savings: Number(value || 0) }, onSaveSetting)} />
-              <NumberField label="现金缓冲" value={String(scenario.targetCashBuffer)} onChange={(value) => saveScenario(setting, scenario.key, { targetCashBuffer: Number(value || 0) }, onSaveSetting)} />
-              <NumberField label="拉伸额度" value={String(scenario.stretchAmount)} onChange={(value) => saveScenario(setting, scenario.key, { stretchAmount: Number(value || 0) }, onSaveSetting)} />
+              <h3 className="font-bold">{t.scenarios[scenario.key]}</h3>
+              <NumberField label={c.aip} value={String(scenario.aipLoan)} onChange={(value) => saveScenario(setting, scenario.key, { aipLoan: Number(value || 0) }, onSaveSetting)} />
+              <NumberField label={c.savings} value={String(scenario.savings)} onChange={(value) => saveScenario(setting, scenario.key, { savings: Number(value || 0) }, onSaveSetting)} />
+              <NumberField label={c.cashBuffer} value={String(scenario.targetCashBuffer)} onChange={(value) => saveScenario(setting, scenario.key, { targetCashBuffer: Number(value || 0) }, onSaveSetting)} />
+              <NumberField label={c.stretchAmount} value={String(scenario.stretchAmount)} onChange={(value) => saveScenario(setting, scenario.key, { stretchAmount: Number(value || 0) }, onSaveSetting)} />
             </div>
           ))}
         </div>
@@ -836,6 +885,8 @@ function DataPanel({
   onSavePpr: (item: PprComparable) => void;
   onDeletePpr: (id: string) => void;
 }) {
+  const t = useT();
+  const dp = t.data;
   const [mode, setMode] = useState<"replace" | "merge">("merge");
   const [streetDraft, setStreetDraft] = useState<StreetProfile>(() => emptyStreet());
   const [pprDraft, setPprDraft] = useState<PprComparable>(() => emptyPpr(streets[0]?.selectKey ?? ""));
@@ -884,22 +935,22 @@ function DataPanel({
   return (
     <section className="grid gap-4">
       <div className="panel grid gap-4">
-        <h2 className="text-xl font-bold">SQLite 数据导出 / 导入</h2>
+        <h2 className="text-xl font-bold">{dp.title}</h2>
         <div className="grid gap-3 sm:grid-cols-4">
-          <Metric label="看房记录" value={`${listings.length} 套`} />
-          <Metric label="街道档案" value={`${streets.length} 条`} />
-          <Metric label="PPR 样本" value={`${ppr.length} 条`} />
-          <Metric label="最近备份" value={lastBackupAt ? new Date(lastBackupAt).toLocaleString() : "从未备份"} />
+          <Metric label={dp.viewings} value={dp.count(listings.length)} />
+          <Metric label={dp.streets} value={dp.count(streets.length)} />
+          <Metric label={dp.pprSamples} value={dp.count(ppr.length)} />
+          <Metric label={dp.lastBackup} value={lastBackupAt ? new Date(lastBackupAt).toLocaleString() : dp.neverBackedUp} />
         </div>
         <div className="flex flex-wrap gap-3">
-          <button className="btn btn-primary" onClick={() => void handleExport()}><Download size={18} /> 导出完整 JSON</button>
-          <Select label="导入模式" value={mode} options={["merge", "replace"]} labels={{ merge: "合并", replace: "替换" }} onChange={(value) => setMode(value as "replace" | "merge")} />
+          <button className="btn btn-primary" onClick={() => void handleExport()}><Download size={18} /> {dp.exportJson}</button>
+          <Select label={dp.importMode} value={mode} options={["merge", "replace"]} labels={dp.modeLabels} onChange={(value) => setMode(value as "replace" | "merge")} />
           <label className="btn cursor-pointer">
-            <Upload size={18} /> 导入 JSON
+            <Upload size={18} /> {dp.importJson}
             <input className="hidden" type="file" accept="application/json" onChange={(event) => void handleImport(event.target.files?.[0])} />
           </label>
         </div>
-        <p className="text-sm text-ink/70">数据保存在服务端 SQLite 文件中。默认路径是 data/athlone-home-assistant.sqlite，可用 SQLITE_DB_PATH 覆盖。</p>
+        <p className="text-sm text-ink/70">{dp.storageNote}</p>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -910,11 +961,11 @@ function DataPanel({
             void onSaveStreet({ ...streetDraft, lastReviewedAt: new Date().toISOString().slice(0, 10) });
           }}
         >
-          <h2 className="text-xl font-bold">街道档案 CRUD</h2>
+          <h2 className="text-xl font-bold">{dp.streetCrud}</h2>
           <SearchPicker
-            label="搜索载入街道"
+            label={dp.searchLoadStreet}
             value={streetQuery}
-            placeholder="输入街道名、区域或 key"
+            placeholder={dp.searchStreetPlaceholder}
             onChange={(value) => void searchStreetDrafts(value)}
             results={streetMatches}
             render={(street) => `${street.name || street.selectKey} · ${street.region} · ${street.streetGrade}`}
@@ -925,22 +976,22 @@ function DataPanel({
             }}
           />
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <TextField label="Key" value={streetDraft.selectKey} onChange={(selectKey) => setStreetDraft({ ...streetDraft, selectKey })} required />
-            <TextField label="名称" value={streetDraft.name} onChange={(name) => setStreetDraft({ ...streetDraft, name })} required />
-            <Select label="区域" value={streetDraft.region} options={["Coosan", "East Bank", "West Bank", "Monksland", "Other"]} onChange={(region) => setStreetDraft({ ...streetDraft, region: region as StreetProfile["region"] })} />
-            <Select label="等级" value={streetDraft.streetGrade} options={["S", "A", "B", "C", "Watch"]} onChange={(streetGrade) => setStreetDraft({ ...streetDraft, streetGrade: streetGrade as StreetProfile["streetGrade"] })} />
-            <NumberField label="通勤分钟" value={String(streetDraft.commuteMinutes)} onChange={(value) => setStreetDraft({ ...streetDraft, commuteMinutes: Number(value || 0) })} />
-            <NumberField label="地段评分" value={String(streetDraft.locationScore)} onChange={(value) => setStreetDraft({ ...streetDraft, locationScore: Number(value || 0) })} />
-            <NumberField label="3房低价" value={String(streetDraft.bed3Low)} onChange={(value) => setStreetDraft({ ...streetDraft, bed3Low: Number(value || 0) })} />
-            <NumberField label="3房高价" value={String(streetDraft.bed3High)} onChange={(value) => setStreetDraft({ ...streetDraft, bed3High: Number(value || 0) })} />
-            <NumberField label="4房低价" value={String(streetDraft.bed4Low)} onChange={(value) => setStreetDraft({ ...streetDraft, bed4Low: Number(value || 0) })} />
-            <NumberField label="4房高价" value={String(streetDraft.bed4High)} onChange={(value) => setStreetDraft({ ...streetDraft, bed4High: Number(value || 0) })} />
+            <TextField label={dp.key} value={streetDraft.selectKey} onChange={(selectKey) => setStreetDraft({ ...streetDraft, selectKey })} required />
+            <TextField label={dp.name} value={streetDraft.name} onChange={(name) => setStreetDraft({ ...streetDraft, name })} required />
+            <Select label={t.streets.region} value={streetDraft.region} options={["Coosan", "East Bank", "West Bank", "Monksland", "Other"]} onChange={(region) => setStreetDraft({ ...streetDraft, region: region as StreetProfile["region"] })} />
+            <Select label={dp.grade} value={streetDraft.streetGrade} options={["S", "A", "B", "C", "Watch"]} onChange={(streetGrade) => setStreetDraft({ ...streetDraft, streetGrade: streetGrade as StreetProfile["streetGrade"] })} />
+            <NumberField label={dp.commuteMinutes} value={String(streetDraft.commuteMinutes)} onChange={(value) => setStreetDraft({ ...streetDraft, commuteMinutes: Number(value || 0) })} />
+            <NumberField label={dp.locationScore} value={String(streetDraft.locationScore)} onChange={(value) => setStreetDraft({ ...streetDraft, locationScore: Number(value || 0) })} />
+            <NumberField label={dp.bed3Low} value={String(streetDraft.bed3Low)} onChange={(value) => setStreetDraft({ ...streetDraft, bed3Low: Number(value || 0) })} />
+            <NumberField label={dp.bed3High} value={String(streetDraft.bed3High)} onChange={(value) => setStreetDraft({ ...streetDraft, bed3High: Number(value || 0) })} />
+            <NumberField label={dp.bed4Low} value={String(streetDraft.bed4Low)} onChange={(value) => setStreetDraft({ ...streetDraft, bed4Low: Number(value || 0) })} />
+            <NumberField label={dp.bed4High} value={String(streetDraft.bed4High)} onChange={(value) => setStreetDraft({ ...streetDraft, bed4High: Number(value || 0) })} />
           </div>
-          <TextField label="规划说明" value={streetDraft.planningRiskDetail} onChange={(planningRiskDetail) => setStreetDraft({ ...streetDraft, planningRiskDetail })} />
+          <TextField label={dp.planningDetail} value={streetDraft.planningRiskDetail} onChange={(planningRiskDetail) => setStreetDraft({ ...streetDraft, planningRiskDetail })} />
           <div className="flex flex-wrap gap-2">
-            <button className="btn btn-primary"><Save size={18} /> 保存街道</button>
-            <button type="button" className="btn" onClick={() => { setStreetDraft(emptyStreet()); setStreetQuery(""); setStreetMatches([]); }}><Plus size={18} /> 新街道</button>
-            <button type="button" className="btn text-clay" onClick={() => void onDeleteStreet(streetDraft.selectKey)}><Trash2 size={18} /> 删除街道</button>
+            <button className="btn btn-primary"><Save size={18} /> {dp.saveStreet}</button>
+            <button type="button" className="btn" onClick={() => { setStreetDraft(emptyStreet()); setStreetQuery(""); setStreetMatches([]); }}><Plus size={18} /> {dp.newStreet}</button>
+            <button type="button" className="btn text-clay" onClick={() => void onDeleteStreet(streetDraft.selectKey)}><Trash2 size={18} /> {dp.deleteStreet}</button>
           </div>
         </form>
 
@@ -951,11 +1002,11 @@ function DataPanel({
             void onSavePpr(pprDraft);
           }}
         >
-          <h2 className="text-xl font-bold">PPR 样本 CRUD</h2>
+          <h2 className="text-xl font-bold">{dp.pprCrud}</h2>
           <SearchPicker
-            label="搜索载入 PPR"
+            label={dp.searchLoadPpr}
             value={pprQuery}
-            placeholder="输入地址、街道 key 或 PPR id"
+            placeholder={dp.searchPprPlaceholder}
             onChange={(value) => void searchPprDrafts(value)}
             results={pprMatches}
             render={(item) => `${item.address || item.id} · ${item.streetKey} · ${money.format(item.price)}`}
@@ -966,11 +1017,11 @@ function DataPanel({
             }}
           />
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <TextField label="ID" value={pprDraft.id} onChange={(id) => setPprDraft({ ...pprDraft, id })} required />
+            <TextField label={dp.id} value={pprDraft.id} onChange={(id) => setPprDraft({ ...pprDraft, id })} required />
             <SearchPicker
-              label="街道"
+              label={t.streets.pprCompare}
               value={pprStreetQuery}
-              placeholder={pprDraft.streetKey || "搜索街道"}
+              placeholder={pprDraft.streetKey || dp.searchStreet}
               onChange={(value) => void searchPprStreets(value)}
               results={pprStreetMatches}
               render={(street) => `${street.name || street.selectKey} · ${street.region}`}
@@ -980,16 +1031,16 @@ function DataPanel({
                 setPprStreetMatches([]);
               }}
             />
-            <TextField label="地址" value={pprDraft.address} onChange={(address) => setPprDraft({ ...pprDraft, address })} required />
-            <TextField label="日期" type="date" value={pprDraft.date} onChange={(date) => setPprDraft({ ...pprDraft, date })} />
-            <NumberField label="价格" value={String(pprDraft.price)} onChange={(value) => setPprDraft({ ...pprDraft, price: Number(value || 0) })} />
-            <Select label="卧室" value={String(pprDraft.bedrooms)} options={["unknown", "3", "4"]} onChange={(value) => setPprDraft({ ...pprDraft, bedrooms: value === "unknown" ? "unknown" : Number(value) as PprComparable["bedrooms"] })} />
+            <TextField label={dp.address} value={pprDraft.address} onChange={(address) => setPprDraft({ ...pprDraft, address })} required />
+            <TextField label={dp.date} type="date" value={pprDraft.date} onChange={(date) => setPprDraft({ ...pprDraft, date })} />
+            <NumberField label={dp.pprPrice} value={String(pprDraft.price)} onChange={(value) => setPprDraft({ ...pprDraft, price: Number(value || 0) })} />
+            <Select label={t.listing.bedrooms} value={String(pprDraft.bedrooms)} options={["unknown", "3", "4"]} onChange={(value) => setPprDraft({ ...pprDraft, bedrooms: value === "unknown" ? "unknown" : Number(value) as PprComparable["bedrooms"] })} />
           </div>
-          <TextField label="备注" value={pprDraft.notes} onChange={(notes) => setPprDraft({ ...pprDraft, notes })} />
+          <TextField label={dp.notes} value={pprDraft.notes} onChange={(notes) => setPprDraft({ ...pprDraft, notes })} />
           <div className="flex flex-wrap gap-2">
-            <button className="btn btn-primary"><Save size={18} /> 保存 PPR</button>
-            <button type="button" className="btn" onClick={() => { setPprDraft(emptyPpr(streets[0]?.selectKey ?? "")); setPprQuery(""); setPprMatches([]); setPprStreetQuery(""); setPprStreetMatches([]); }}><Plus size={18} /> 新 PPR</button>
-            <button type="button" className="btn text-clay" onClick={() => void onDeletePpr(pprDraft.id)}><Trash2 size={18} /> 删除 PPR</button>
+            <button className="btn btn-primary"><Save size={18} /> {dp.savePpr}</button>
+            <button type="button" className="btn" onClick={() => { setPprDraft(emptyPpr(streets[0]?.selectKey ?? "")); setPprQuery(""); setPprMatches([]); setPprStreetQuery(""); setPprStreetMatches([]); }}><Plus size={18} /> {dp.newPpr}</button>
+            <button type="button" className="btn text-clay" onClick={() => void onDeletePpr(pprDraft.id)}><Trash2 size={18} /> {dp.deletePpr}</button>
           </div>
         </form>
       </div>
@@ -998,39 +1049,33 @@ function DataPanel({
 }
 
 function Checklist({ listing, onChange }: { listing: Listing; onChange: (patch: Partial<Listing>) => void }) {
-  const fields = [
-    ["parking", "停车", ["足够", "勉强", "不足", "未核实"]],
-    ["road", "道路", ["安静", "一般", "繁忙", "未核实"]],
-    ["privacy", "花园私密性", ["很好", "一般", "差", "未核实"]],
-    ["constructionBehind", "后方施工/空地", ["否", "可能", "是", "未核实"]],
-    ["damp", "潮湿迹象", ["无明显", "可疑", "明显", "未核实"]],
-    ["cracks", "裂缝", ["无明显", "表面性疑似", "需要专业意见", "未核实"]],
-    ["roof", "屋顶与檐沟", ["良好", "可疑", "明显老化", "未核实"]],
-    ["windows", "窗户", ["现代双层", "旧双层", "单层", "未核实"]],
-    ["berSeen", "BER 证书已看", ["是", "否"]],
-    ["sqmChecked", "面积已核对", ["是", "否"]],
-    ["planningChecked", "规划图已核对", ["是", "否"]],
-    ["secondViewing", "第二次看房", ["是", "否"]]
-  ];
+  const t = useT();
+  const fields = Object.entries(t.checklist.fields);
   return (
     <div className="grid gap-3">
-      <h3 className="text-lg font-bold">现场检查清单</h3>
+      <h3 className="text-lg font-bold">{t.checklist.heading}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
-        {fields.map(([key, label, options]) => (
-          <Select
-            key={key as string}
-            label={label as string}
-            value={listing.checklist[key as string] ?? "未核实"}
-            options={options as string[]}
-            onChange={(value) => onChange({ checklist: { ...listing.checklist, [key as string]: value } })}
-          />
-        ))}
+        {fields.map(([key, field]) => {
+          const optionKeys = Object.keys(field.options);
+          const fallback = optionKeys[optionKeys.length - 1];
+          return (
+            <Select
+              key={key}
+              label={field.label}
+              value={listing.checklist[key] ?? fallback}
+              options={optionKeys}
+              labels={field.options}
+              onChange={(value) => onChange({ checklist: { ...listing.checklist, [key]: value } })}
+            />
+          );
+        })}
       </div>
     </div>
   );
 }
 
 function ScenarioSwitch({ setting, onChange }: { setting: BuyerSetting; onChange: (setting: BuyerSetting) => void }) {
+  const t = useT();
   return (
     <div className="flex rounded-md border border-ink/10 bg-white p-1">
       {setting.scenarios.map((scenario) => (
@@ -1039,7 +1084,7 @@ function ScenarioSwitch({ setting, onChange }: { setting: BuyerSetting; onChange
           className={`rounded px-3 py-2 text-sm font-semibold ${setting.activeScenario === scenario.key ? "bg-moss text-white" : "text-ink/70"}`}
           onClick={() => onChange({ ...setting, activeScenario: scenario.key })}
         >
-          {scenario.name}
+          {t.scenarios[scenario.key]}
         </button>
       ))}
     </div>
@@ -1156,17 +1201,20 @@ function Select({
   labels?: Record<string, string>;
   onChange: (value: string) => void;
 }) {
+  // Keep a stored value that isn't in the current option set visible (e.g. legacy
+  // Chinese values saved before the language switch), instead of silently dropping it.
+  const allOptions = value && !options.includes(value) ? [value, ...options] : options;
   return (
     <label className="field">
       <span className="label">{label}</span>
       <select className="input" value={value} onChange={(event) => onChange(event.target.value)}>
-        {options.map((option) => <option key={option} value={option}>{labels?.[option] ?? pretty(option)}</option>)}
+        {allOptions.map((option) => <option key={option} value={option}>{labels?.[option] ?? pretty(option)}</option>)}
       </select>
     </label>
   );
 }
 
-function CheckboxGroup({ label, values, options, onChange }: { label: string; values: string[]; options: string[]; onChange: (values: string[]) => void }) {
+function CheckboxGroup({ label, values, options, labels, onChange }: { label: string; values: string[]; options: string[]; labels?: Record<string, string>; onChange: (values: string[]) => void }) {
   return (
     <fieldset className="field">
       <legend className="label">{label}</legend>
@@ -1179,7 +1227,7 @@ function CheckboxGroup({ label, values, options, onChange }: { label: string; va
               checked={values.includes(option)}
               onChange={(event) => onChange(event.target.checked ? [...values, option] : values.filter((item) => item !== option))}
             />
-            {option}
+            {labels?.[option] ?? option}
           </label>
         ))}
       </div>

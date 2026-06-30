@@ -347,7 +347,7 @@ export function exportBackup(): AppBackup {
 
 export function importBackup(backup: AppBackup, mode: "replace" | "merge") {
   if (!backup.buyerSetting || !backup.generalParams || !Array.isArray(backup.streets)) {
-    throw new Error("备份文件格式不正确");
+    throw new Error("Invalid backup file format");
   }
 
   const importedAt = new Date().toISOString();

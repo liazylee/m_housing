@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Athlone Home Assistant",
-  description: "使用 SQLite 存储的 Athlone 买房辅助工具",
+  description: "SQLite-backed home-buying assistant for Athlone",
   manifest: "/manifest.json"
 };
 
@@ -15,7 +15,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="zh-CN">
+    <html lang="en">
       <body>{children}</body>
     </html>
   );
