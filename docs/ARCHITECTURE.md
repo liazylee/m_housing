@@ -68,6 +68,10 @@ docs/
 - `lib/valuation.ts`：预算、估价、评分、红旗和结论引擎。这里是纯函数，不直接读写数据库。
 - `lib/backup.ts`：客户端 JSON 导入导出 helper，内部调用 `/api/backup`。
 
+计算公式、参数含义和现实用途的中文说明见：
+
+- [计算数字逻辑说明](./CALCULATION_LOGIC.zh.md)
+
 ## 4. 架构分层
 
 项目分为四层：

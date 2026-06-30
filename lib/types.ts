@@ -90,6 +90,9 @@ export interface PprComparable {
   price: number;
   bedrooms: 3 | 4 | "unknown";
   notes: string;
+  notFullMarketPrice?: boolean;
+  vatExclusive?: boolean;
+  source?: string;
 }
 
 export interface Listing {
@@ -149,6 +152,12 @@ export interface ListingEvaluation {
   probePrice: number;
   suggestedMaxPrice: number;
   listingGap: number;
+  streetReferencePrice: number;
+  pprReferencePrice: number | null;
+  pprUsedCount: number;
+  pprWeight: number;
+  propertyAdjustment: number;
+  valuationAnchor: "ppr" | "blended" | "street_band";
   score: number;
   grade: "A" | "B" | "C" | "D";
   conclusion: string;

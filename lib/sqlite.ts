@@ -231,16 +231,24 @@ export function listStreets(filters: StreetListFilters): StreetListResult {
 export function searchStreets(query: string, limit = 10): StreetProfile[] {
   ensureSeeded();
   const normalizedLimit = Math.min(Math.max(limit, 1), 50);
-  const term = `%${query.trim().toLowerCase()}%`;
-  const rows = query.trim()
-    ? sqlite.prepare(`
-        select data from streets
-        where lower(select_key) like ? or lower(region) like ? or lower(data) like ?
-        order by region, select_key
-        limit ?
-      `).all(term, term, term, normalizedLimit) as Array<{ data: string }>
-    : sqlite.prepare("select data from streets order by region, select_key limit ?").all(normalizedLimit) as Array<{ data: string }>;
-  return rows.map((row) => JSON.parse(row.data) as StreetProfile);
+  const rows = sqlite.prepare("select data from streets order by region, select_key").all() as Array<{ data: string }>;
+  const streets = rows.map((row) => JSON.parse(row.data) as StreetProfile);
+  if (!query.trim()) return streets.slice(0, normalizedLimit);
+
+  return streets
+    .map((street) => ({
+      street,
+      score: searchScore(query, [
+        street.selectKey,
+        street.name,
+        street.region,
+        JSON.stringify(street)
+      ])
+    }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.street.region.localeCompare(b.street.region) || a.street.selectKey.localeCompare(b.street.selectKey))
+    .slice(0, normalizedLimit)
+    .map((item) => item.street);
 }
 
 function streetGradeValue(grade: string): number {
@@ -298,16 +306,87 @@ export function getPprForStreet(streetKey: string, limit = 6): PprComparable[] {
 export function searchPpr(query: string, limit = 10): PprComparable[] {
   ensureSeeded();
   const normalizedLimit = Math.min(Math.max(limit, 1), 50);
-  const term = `%${query.trim().toLowerCase()}%`;
-  const rows = query.trim()
-    ? sqlite.prepare(`
-        select data from ppr
-        where lower(id) like ? or lower(street_key) like ? or lower(data) like ?
-        order by date desc
-        limit ?
-      `).all(term, term, term, normalizedLimit) as Array<{ data: string }>
-    : sqlite.prepare("select data from ppr order by date desc limit ?").all(normalizedLimit) as Array<{ data: string }>;
-  return rows.map((row) => JSON.parse(row.data) as PprComparable);
+  const rows = sqlite.prepare(`
+    select ppr.data as ppr_data, streets.data as street_data
+    from ppr
+    left join streets on streets.select_key = ppr.street_key
+    order by ppr.date desc
+  `).all() as Array<{ ppr_data: string; street_data: string | null }>;
+  const items = rows.map((row) => ({
+    ppr: JSON.parse(row.ppr_data) as PprComparable,
+    street: row.street_data ? JSON.parse(row.street_data) as StreetProfile : null
+  }));
+  if (!query.trim()) return items.slice(0, normalizedLimit).map((item) => item.ppr);
+
+  return items
+    .map((item) => ({
+      ...item,
+      score: searchScore(query, [
+        item.ppr.id,
+        item.ppr.streetKey,
+        item.ppr.address,
+        item.ppr.notes ?? "",
+        item.street?.selectKey ?? "",
+        item.street?.name ?? "",
+        item.street?.region ?? ""
+      ])
+    }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || b.ppr.date.localeCompare(a.ppr.date))
+    .slice(0, normalizedLimit)
+    .map((item) => item.ppr);
+}
+
+const searchAbbreviations: Record<string, string> = {
+  av: "avenue",
+  ave: "avenue",
+  cl: "close",
+  ct: "court",
+  dr: "drive",
+  gdns: "gardens",
+  grdns: "gardens",
+  grn: "green",
+  pk: "park",
+  pl: "place",
+  rd: "road",
+  sq: "square",
+  ter: "terrace",
+  terr: "terrace"
+};
+
+function normalizeSearchText(value: string): string {
+  const expanded = value
+    .replace(/\b([A-Za-z][A-Za-z']*)\s+st\.?\b/gi, "$1 street")
+    .split(/(\W+)/)
+    .map((part) => searchAbbreviations[part.toLowerCase().replace(/\.$/, "")] ?? part)
+    .join("");
+
+  return expanded
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function searchScore(query: string, values: string[]): number {
+  const needle = normalizeSearchText(query);
+  if (!needle) return 0;
+
+  const haystack = normalizeSearchText(values.filter(Boolean).join(" "));
+  if (!haystack) return 0;
+  if (haystack === needle) return 100;
+  if (haystack.includes(needle)) return 80;
+
+  const needleTokens = needle.split(" ").filter(Boolean);
+  const haystackTokens = haystack.split(" ").filter(Boolean);
+  if (needleTokens.length === 0) return 0;
+  if (needleTokens.every((token) => haystackTokens.includes(token))) return 70;
+  if (needleTokens.every((token) => haystackTokens.some((candidate) => candidate.startsWith(token)))) return 55;
+  if (needleTokens.every((token) => haystackTokens.some((candidate) => candidate.includes(token)))) return 40;
+  return 0;
 }
 
 export function upsertPpr(item: PprComparable) {

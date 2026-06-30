@@ -138,6 +138,11 @@ export const messages = {
       score: "Score",
       grade: "Grade",
       modelFairPrice: "Model fair price",
+      streetReferencePrice: "Street reference",
+      pprReferencePrice: "PPR reference",
+      propertyAdjustment: "Property adjustment",
+      valuationAnchor: "Anchor",
+      valuationAnchorLabels: { ppr: "Weighted PPR", blended: "PPR + street band", street_band: "Street band" },
       probePrice: "Probe price",
       suggestedMaxPrice: "Suggested max price",
       remainingCash: "Remaining cash",
@@ -282,7 +287,7 @@ export const messages = {
         "planning-adjacent": { title: "Directly adjacent to a major project", message: "Directly adjacent to a major project: construction, privacy, roads and future resale feel must be assessed separately.", action: "Check planning boundary, construction access and road links." },
         "repair-cost": { title: "Repair budget too high", message: "The preliminary repair budget already hits the red-flag threshold. Confirm whether this is a conservative estimate or the opening line of problems not yet found.", action: "Deduct repair, time and risk from the offer." },
         "oil-heating": { title: "Oil heating", message: "Oil heating is acceptable but consider running cost, boiler age and the future upgrade path.", action: "Check boiler records and estimate upgrade cost." },
-        "ppr-low": { title: "Too few comparable sales", message: "Fewer than three recent comparable sales; the model can only give a rough guardrail. Widen the comparison or wait for more evidence before offering.", action: "Add same-area, same-type sales from the last 12 months." },
+        "ppr-low": { title: "Too little recent comparable evidence", message: "Comparable sales are too few or too old; the model can only give a rough guardrail. Widen the comparison or wait for more evidence before offering.", action: "Add same-area, same-type sales from the last 12 months." },
         "missing-data": { title: "Unverified data", message: "BER or area is still Unknown, so the current result is only an on-site guardrail.", action: "Get BER, area, PPR and planning info." }
       }
     }
@@ -419,6 +424,11 @@ export const messages = {
       score: "总分",
       grade: "等级",
       modelFairPrice: "模型合理价",
+      streetReferencePrice: "街道参考价",
+      pprReferencePrice: "PPR 参考价",
+      propertyAdjustment: "房屋加减价",
+      valuationAnchor: "估值锚点",
+      valuationAnchorLabels: { ppr: "PPR 加权价", blended: "PPR + 街道价带", street_band: "街道价带" },
       probePrice: "试探价",
       suggestedMaxPrice: "建议最高价",
       remainingCash: "剩余现金",
@@ -562,7 +572,7 @@ export const messages = {
         "planning-adjacent": { title: "直接邻接大型项目", message: "直接邻接大型项目：施工、私密性、道路和未来转售感受需单独评估。", action: "核对规划边界、施工入口和道路连接点。" },
         "repair-cost": { title: "维修预算过高", message: "初步维修预算已达到红旗阈值。请确认这是保守估计，还是尚未发现的问题的开场白。", action: "报价中扣除维修、时间和风险。" },
         "oil-heating": { title: "油炉供暖", message: "油炉可接受但需要考虑运行成本、锅炉年龄和未来升级路径。", action: "看锅炉记录并估算升级成本。" },
-        "ppr-low": { title: "可比成交不足", message: "近期可比成交不足三笔，模型只能做粗略护栏。报价前需要扩大比较范围或等待更多证据。", action: "补充同区域、同房型、近 12 个月成交。" },
+        "ppr-low": { title: "近期可比证据不足", message: "可比成交数量太少或成交太旧，模型只能做粗略护栏。报价前需要扩大比较范围或等待更多证据。", action: "补充同区域、同房型、近 12 个月成交。" },
         "missing-data": { title: "资料未核实", message: "BER 或面积仍是 Unknown，当前结果只能作为现场记录护栏。", action: "取得 BER、面积、PPR 和规划信息。" }
       }
     }

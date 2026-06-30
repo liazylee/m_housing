@@ -713,7 +713,14 @@ function EvaluationCard({ evaluation }: { evaluation: ReturnType<typeof evaluate
         </span>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
+        <Metric label={e.streetReferencePrice} value={money.format(evaluation.streetReferencePrice)} />
+        <Metric label={e.valuationAnchor} value={e.valuationAnchorLabels[evaluation.valuationAnchor]} />
         <Metric label={e.modelFairPrice} value={money.format(evaluation.modelFairPrice)} />
+        <Metric
+          label={e.pprReferencePrice}
+          value={evaluation.pprReferencePrice === null ? "n/a" : `${money.format(evaluation.pprReferencePrice)} · n=${evaluation.pprUsedCount} · w=${evaluation.pprWeight.toFixed(1)}`}
+        />
+        <Metric label={e.propertyAdjustment} value={money.format(evaluation.propertyAdjustment)} />
         <Metric label={e.probePrice} value={money.format(evaluation.probePrice)} />
         <Metric label={e.suggestedMaxPrice} value={money.format(evaluation.suggestedMaxPrice)} />
         <Metric label={e.remainingCash} value={money.format(evaluation.budget.remainingCashAtPrice)} />

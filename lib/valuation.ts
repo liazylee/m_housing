@@ -21,6 +21,12 @@ const renovationRank: Record<string, number> = {
   major_renovation: 4,
   structural_concern: 5
 };
+const minPprSamplesForAnchor = 3;
+const minPprEvidenceWeight = 1.5;
+const maxRecentPprSamples = 12;
+const pprVatExclusiveGrossUpRate = 0.135;
+const pprAnchorStrength = 3;
+const maxPprAnchorShare = 0.65;
 
 export function activeScenario(setting: BuyerSetting): BudgetScenario {
   return setting.scenarios.find((scenario) => scenario.key === setting.activeScenario) ?? setting.scenarios[0];
@@ -65,8 +71,11 @@ export function evaluateListing(
   const low = bedrooms === 4 ? street.bed4Low : street.bed3Low;
   const high = bedrooms === 4 ? street.bed4High : street.bed3High;
   const refSqm = bedrooms === 4 ? street.bed4RefSqm : street.bed3RefSqm;
-  const bandMid = (low + high) / 2;
-  const sqmDelta = typeof listing.sqm === "number" ? listing.sqm - refSqm : 0;
+  const bandMid = low > 0 && high > 0 ? (low + high) / 2 : 0;
+  const pprReference = calculatePprReference(ppr, street.selectKey, bedrooms);
+  const anchor = calculateValuationAnchor(bandMid, pprReference.referencePrice, pprReference.totalWeight);
+  const valuationBase = anchor.price;
+  const sqmDelta = typeof listing.sqm === "number" && refSqm > 0 ? listing.sqm - refSqm : 0;
   const sqmAdjustment =
     sqmDelta >= 0
       ? sqmDelta * params.sqmAdjustPerUnit * params.sqmDiminishingFactor
@@ -78,14 +87,17 @@ export function evaluateListing(
     adjustmentForParking(listing.parking) +
     adjustmentForPlanning(listing.planningRisk);
   const repairCost = listing.repairCost ?? 0;
-  const modelFairPrice = Math.max(0, bandMid + sqmAdjustment + bandMid * percentageAdjustments - repairCost);
+  const propertyAdjustment = sqmAdjustment + valuationBase * percentageAdjustments - repairCost;
+  const modelFairPrice = Math.max(0, valuationBase + propertyAdjustment);
   const probePrice = Math.max(0, modelFairPrice - params.probePriceDiscount);
   const suggestedMaxPrice = Math.min(modelFairPrice + params.maxPriceElasticity, budget.absoluteLimit);
   const listingGap = listing.listingPrice - modelFairPrice;
-  const flags = collectFlags(listing, street, setting, budget, ppr, lang);
+  const pprSampleCount = pprReference.usedCount;
+  const hasEnoughPprEvidence =
+    pprReference.usedCount >= minPprSamplesForAnchor && pprReference.totalWeight >= minPprEvidenceWeight;
+  const flags = collectFlags(listing, street, setting, budget, hasEnoughPprEvidence, lang);
   const score = calculateScore(listing, street, setting.preferences);
   const grade = score >= 85 ? "A" : score >= 75 ? "B" : score >= 65 ? "C" : "D";
-  const pprSampleCount = ppr.filter((item) => item.streetKey === street.selectKey).length;
   const hasCritical = flags.some((flag) => flag.severity === "Critical");
   const hasHigh = flags.some((flag) => flag.severity === "High");
   const isWorthPrice = listing.listingPrice <= suggestedMaxPrice;
@@ -95,17 +107,23 @@ export function evaluateListing(
       ? vm.conclusions.priorityReview
       : score >= 65 && listingGap <= 10000
         ? vm.conclusions.proceedCautiously
-        : pprSampleCount < 3
+        : !hasEnoughPprEvidence
           ? vm.conclusions.insufficientInfo
           : vm.conclusions.notPriority;
   const reasons = buildReasons(listing, street, budget, flags, lang);
-  const nextStep = buildNextStep(flags, pprSampleCount, lang);
+  const nextStep = buildNextStep(flags, hasEnoughPprEvidence, lang);
 
   return {
     modelFairPrice,
     probePrice,
     suggestedMaxPrice,
     listingGap,
+    streetReferencePrice: bandMid,
+    pprReferencePrice: pprReference.referencePrice,
+    pprUsedCount: pprReference.usedCount,
+    pprWeight: pprReference.totalWeight,
+    propertyAdjustment,
+    valuationAnchor: anchor.source,
     score,
     grade,
     conclusion,
@@ -114,8 +132,70 @@ export function evaluateListing(
     budget,
     flags,
     pprSampleCount,
-    pprEvidence: pprSampleCount >= 3 ? "Enough" : "Insufficient"
+    pprEvidence: hasEnoughPprEvidence ? "Enough" : "Insufficient"
   };
+}
+
+function calculatePprReference(
+  ppr: PprComparable[],
+  streetKey: string,
+  bedrooms: 3 | 4
+): { referencePrice: number | null; usedCount: number; totalWeight: number } {
+  const streetSamples = ppr.filter((item) => isUsablePprSample(item, streetKey));
+  const exactBedrooms = streetSamples.filter((item) => item.bedrooms === bedrooms);
+  const unknownBedrooms = streetSamples.filter((item) => item.bedrooms === "unknown");
+  const candidateSamples = exactBedrooms.length >= minPprSamplesForAnchor
+    ? exactBedrooms
+    : [...exactBedrooms, ...unknownBedrooms];
+  const recentSamples = candidateSamples
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, maxRecentPprSamples);
+  const weighted = weightedAveragePpr(recentSamples);
+
+  return { referencePrice: weighted.price, usedCount: recentSamples.length, totalWeight: weighted.totalWeight };
+}
+
+function calculateValuationAnchor(
+  streetReferencePrice: number,
+  pprReferencePrice: number | null,
+  pprWeight: number
+): { price: number; source: ListingEvaluation["valuationAnchor"] } {
+  if (pprReferencePrice === null || pprWeight <= 0) {
+    return { price: streetReferencePrice, source: "street_band" };
+  }
+  if (streetReferencePrice <= 0) {
+    return { price: pprReferencePrice, source: "ppr" };
+  }
+
+  const pprShare = Math.min(maxPprAnchorShare, pprWeight / (pprWeight + pprAnchorStrength));
+  return { price: streetReferencePrice * (1 - pprShare) + pprReferencePrice * pprShare, source: "blended" };
+}
+
+function isUsablePprSample(item: PprComparable, streetKey: string): boolean {
+  return item.streetKey === streetKey && item.price > 0 && item.notFullMarketPrice !== true;
+}
+
+function pprPriceForValuation(item: PprComparable): number {
+  return item.vatExclusive === true ? item.price * (1 + pprVatExclusiveGrossUpRate) : item.price;
+}
+
+function weightedAveragePpr(samples: PprComparable[]): { price: number | null; totalWeight: number } {
+  const weighted = samples
+    .map((sample) => ({ price: pprPriceForValuation(sample), weight: pprRecencyWeight(sample.date) }))
+    .filter((sample) => sample.weight > 0);
+  const totalWeight = weighted.reduce((sum, sample) => sum + sample.weight, 0);
+  if (totalWeight <= 0) return { price: null, totalWeight: 0 };
+  const price = weighted.reduce((sum, sample) => sum + sample.price * sample.weight, 0) / totalWeight;
+  return { price, totalWeight };
+}
+
+function pprRecencyWeight(date: string): number {
+  const soldAt = new Date(date);
+  if (Number.isNaN(soldAt.getTime())) return 0;
+  const ageDays = Math.max(0, (Date.now() - soldAt.getTime()) / 86_400_000);
+  if (ageDays <= 365) return 1;
+  if (ageDays <= 730) return 0.5;
+  return 0.1;
 }
 
 export function normalizedWeights(preferences: ScorePreference): Record<keyof ScorePreference, number> {
@@ -148,7 +228,7 @@ function collectFlags(
   street: StreetProfile,
   setting: BuyerSetting,
   budget: BudgetResult,
-  ppr: PprComparable[],
+  hasEnoughPprEvidence: boolean,
   lang: Lang
 ): RedFlag[] {
   const flags: RedFlag[] = [];
@@ -196,7 +276,7 @@ function collectFlags(
   if (listing.heating === "oil") {
     flags.push(flag("oil-heating", "Medium"));
   }
-  if (ppr.filter((item) => item.streetKey === street.selectKey).length < 3) {
+  if (!hasEnoughPprEvidence) {
     flags.push(flag("ppr-low", "Info"));
   }
   if (listing.ber === "Unknown" || !listing.sqm) {
@@ -218,11 +298,11 @@ function buildReasons(listing: Listing, street: StreetProfile, budget: BudgetRes
   return [...positives, ...concerns.map((item) => `${vm.reasonButPrefix}${item}`)].slice(0, 4).join(vm.reasonJoin) || vm.reasonFallback;
 }
 
-function buildNextStep(flags: RedFlag[], pprSampleCount: number, lang: Lang): string {
+function buildNextStep(flags: RedFlag[], hasEnoughPprEvidence: boolean, lang: Lang): string {
   const vm = messages[lang].valuation;
   if (flags.some((item) => item.severity === "Critical")) return vm.nextSteps.critical;
   if (flags.some((item) => item.id === "planning-adjacent")) return vm.nextSteps.planningAdjacent;
-  if (pprSampleCount < 3) return vm.nextSteps.lowPpr;
+  if (!hasEnoughPprEvidence) return vm.nextSteps.lowPpr;
   return vm.nextSteps.default;
 }
 
