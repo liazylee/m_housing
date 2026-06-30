@@ -103,9 +103,11 @@ export interface Listing {
   listingUrl?: string;
   listingPrice: number;
   bedrooms: 2 | 3 | 4 | 5 | "unknown";
+  bathrooms?: number;
   propertyType: string;
   sqm?: number;
   ber: string;
+  description?: string;
   heating: string;
   renovation: string;
   garden: string;

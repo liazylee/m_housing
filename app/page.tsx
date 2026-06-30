@@ -621,6 +621,46 @@ function ListingEditor({
   const visibleStreetPpr = streetPpr.slice(0, 10);
   const update = (patch: Partial<Listing>) => setDraft({ ...draft, ...patch });
   const needsRejectedReason = ["Lost", "Withdrawn", "Not pursuing"].includes(draft.offerStatus);
+  const [scraping, setScraping] = useState(false);
+  const [scrapeError, setScrapeError] = useState("");
+  const [showPaste, setShowPaste] = useState(false);
+  const [pastedHtml, setPastedHtml] = useState("");
+  const runScrape = async (payload: { url?: string; html?: string }) => {
+    setScraping(true);
+    setScrapeError("");
+    try {
+      const patch = await apiJson<Partial<Listing>>("/api/scrape", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      const streetKey = patch.address ? matchStreetKey(patch.address, streets) : undefined;
+      update(streetKey ? { ...patch, streetKey } : patch);
+      return true;
+    } catch {
+      setScrapeError(l.scrapeError);
+      return false;
+    } finally {
+      setScraping(false);
+    }
+  };
+  const handleScrape = () => {
+    const url = (draft.listingUrl ?? "").trim();
+    if (!url) {
+      setScrapeError(l.scrapeNeedsUrl);
+      return;
+    }
+    void runScrape({ url });
+  };
+  const handlePasteParse = async () => {
+    if (!pastedHtml.trim()) {
+      setScrapeError(l.pasteNeedsHtml);
+      return;
+    }
+    if (await runScrape({ html: pastedHtml })) {
+      setShowPaste(false);
+      setPastedHtml("");
+    }
+  };
   return (
     <section className="grid gap-4 lg:grid-cols-[1fr_0.85fr]">
       <form className="panel grid gap-3" onSubmit={(event) => { event.preventDefault(); void onSave(draft); }}>
@@ -639,11 +679,32 @@ function ListingEditor({
         )}
         <div className="grid gap-3 sm:grid-cols-2">
           <TextField label={l.address} value={draft.address} onChange={(address) => update({ address })} />
-          <TextField label={l.url} value={draft.listingUrl ?? ""} onChange={(listingUrl) => update({ listingUrl })} />
+          <div className="field">
+            <span className="label">{l.url}</span>
+            <div className="flex gap-2">
+              <input className="input flex-1" type="text" value={draft.listingUrl ?? ""} onChange={(event) => update({ listingUrl: event.target.value })} />
+              <button type="button" className="btn" onClick={handleScrape} disabled={scraping}>
+                <Download size={18} /> {scraping ? l.scraping : l.scrape}
+              </button>
+            </div>
+            {scrapeError && <span className="mt-1 text-sm text-clay">{scrapeError}</span>}
+            <button type="button" className="mt-1 self-start text-sm text-ink/60 underline" onClick={() => setShowPaste((value) => !value)}>
+              {l.pasteToggle}
+            </button>
+            {showPaste && (
+              <div className="mt-2 grid gap-2">
+                <textarea className="input min-h-24" value={pastedHtml} placeholder={l.pastePlaceholder} onChange={(event) => setPastedHtml(event.target.value)} />
+                <button type="button" className="btn self-start" onClick={() => void handlePasteParse()} disabled={scraping}>
+                  <Download size={18} /> {scraping ? l.scraping : l.pasteParse}
+                </button>
+              </div>
+            )}
+          </div>
           <Select label={l.street} value={draft.streetKey} options={streets.map((street) => street.selectKey)} labels={Object.fromEntries(streets.map((street) => [street.selectKey, street.name]))} onChange={(streetKey) => update({ streetKey })} />
           <TextField label={l.date} type="date" value={draft.visitDate} onChange={(visitDate) => update({ visitDate })} />
           <NumberField label={l.price} value={String(draft.listingPrice || "")} onChange={(value) => update({ listingPrice: Number(value || 0) })} />
           <Select label={l.bedrooms} value={String(draft.bedrooms)} options={optionSets.bedrooms} onChange={(value) => update({ bedrooms: value === "unknown" ? "unknown" : Number(value) as Listing["bedrooms"] })} />
+          <NumberField label={l.bathrooms} value={draft.bathrooms ? String(draft.bathrooms) : ""} placeholder={l.areaPlaceholder} onChange={(value) => update({ bathrooms: value ? Number(value) : undefined })} />
           <Select label={l.propertyType} value={draft.propertyType} options={optionSets.propertyType} onChange={(propertyType) => update({ propertyType })} />
           <NumberField label={l.area} value={draft.sqm ? String(draft.sqm) : ""} placeholder={l.areaPlaceholder} onChange={(value) => update({ sqm: value ? Number(value) : undefined })} />
           <Select label={l.ber} value={draft.ber} options={optionSets.ber} onChange={(ber) => update({ ber })} />
@@ -673,6 +734,10 @@ function ListingEditor({
           />
         )}
         <Checklist listing={draft} onChange={update} />
+        <label className="field">
+          <span className="label">{l.description}</span>
+          <textarea className="input min-h-28" value={draft.description ?? ""} onChange={(event) => update({ description: event.target.value })} />
+        </label>
         <label className="field">
           <span className="label">{l.personalNotes}</span>
           <textarea className="input min-h-28" value={draft.personalNotes ?? ""} onChange={(event) => update({ personalNotes: event.target.value })} />
@@ -1134,6 +1199,20 @@ function FlagPill({ flag }: { flag: RedFlag }) {
       <div className="mt-1">{flag.message}</div>
     </div>
   );
+}
+
+// Find the street whose name appears in a scraped address. Prefers the longest
+// match so e.g. "Brawny Square" wins over "Brawny" when both could match.
+function matchStreetKey(address: string, streets: StreetProfile[]): string | undefined {
+  const haystack = address.toLowerCase();
+  let best: StreetProfile | undefined;
+  for (const street of streets) {
+    const name = street.name.trim().toLowerCase();
+    if (name && haystack.includes(name) && (!best || street.name.length > best.name.length)) {
+      best = street;
+    }
+  }
+  return best?.selectKey;
 }
 
 function TextField({ label, value, onChange, type = "text", required = false }: { label: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean }) {
