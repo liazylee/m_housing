@@ -853,9 +853,11 @@ function Watchlist({
 }) {
   const t = useT();
   const w = t.watchlist;
-const shortlist = [...evaluations].sort(
-  (a, b) => b.evaluation.score - a.evaluation.score
-);
+  const gradeRank: Record<string, number> = { A: 0, B: 1, C: 2, D: 3 };
+  const shortlist = [...evaluations].sort((a, b) => {
+    const gradeDelta = gradeRank[a.evaluation.grade] - gradeRank[b.evaluation.grade];
+    return gradeDelta || b.evaluation.score - a.evaluation.score || b.listing.visitDate.localeCompare(a.listing.visitDate);
+  });
   return (
     <section className="grid gap-3">
       {shortlist.map(({ listing, street, evaluation }) => (
