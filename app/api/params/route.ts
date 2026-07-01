@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getGeneralParams, saveGeneralParams } from "@/lib/sqlite";
+import { getGeneralParams, saveGeneralParams } from "@/lib/services/SettingsService";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

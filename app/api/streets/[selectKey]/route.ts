@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { deleteStreet } from "@/lib/sqlite";
+import { deleteStreet } from "@/lib/services/StreetService";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

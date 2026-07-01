@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Archive,
@@ -30,14 +31,6 @@ import type {
 import { activeScenario, calculateBudget, evaluateListing, normalizedWeights } from "@/lib/valuation";
 
 type Tab = "dashboard" | "streets" | "listing" | "flags" | "watchlist" | "settings" | "data";
-type AppState = {
-  buyerSetting: BuyerSetting;
-  generalParams: GeneralParams;
-  streets: StreetProfile[];
-  ppr: PprComparable[];
-  listings: Listing[];
-  lastBackupAt: string;
-};
 type StreetListResult = {
   items: StreetProfile[];
   total: number;
@@ -107,19 +100,35 @@ const optionSets = {
 export default function Page() {
   const [tab, setTab] = useState<Tab>("dashboard");
   const [lang, setLang] = useState<Lang>("en");
-  const [setting, setSetting] = useState<BuyerSetting | null>(null);
-  const [params, setParams] = useState<GeneralParams | null>(null);
-  const [streets, setStreets] = useState<StreetProfile[]>([]);
-  const [ppr, setPpr] = useState<PprComparable[]>([]);
-  const [listings, setListings] = useState<Listing[]>([]);
   const [draft, setDraft] = useState<Listing | null>(null);
-  const [lastBackupAt, setLastBackupAtState] = useState("");
   const [streetFilter, setStreetFilter] = useState({ region: "All", grade: "C", beds: "3", maxBudget: "320000" });
-  const [loadError, setLoadError] = useState("");
   const t = messages[lang];
+  const queryClient = useQueryClient();
+
+  // Lazy per-module loading. Each collection is its own cache entry so tabs can
+  // refetch independently; replaces the removed aggregate /api/state call.
+  const settingQuery = useQuery({ queryKey: ["settings"], queryFn: () => apiJson<BuyerSetting>("/api/settings") });
+  const paramsQuery = useQuery({ queryKey: ["params"], queryFn: () => apiJson<GeneralParams>("/api/params") });
+  const streetsQuery = useQuery({ queryKey: ["streets"], queryFn: () => apiJson<StreetProfile[]>("/api/streets") });
+  const pprQuery = useQuery({ queryKey: ["ppr"], queryFn: () => apiJson<PprComparable[]>("/api/ppr") });
+  const listingsQuery = useQuery({ queryKey: ["listings"], queryFn: () => apiJson<Listing[]>("/api/listings") });
+  const lastBackupQuery = useQuery({ queryKey: ["lastBackup"], queryFn: () => apiJson<{ lastBackupAt: string }>("/api/last-backup") });
+
+  const setting = settingQuery.data ?? null;
+  const params = paramsQuery.data ?? null;
+  const streets = streetsQuery.data ?? [];
+  const ppr = pprQuery.data ?? [];
+  const listings = listingsQuery.data ?? [];
+  const lastBackupAt = lastBackupQuery.data?.lastBackupAt ?? "";
+  const setSetting = (next: BuyerSetting) => queryClient.setQueryData(["settings"], next);
+  const setParams = (next: GeneralParams) => queryClient.setQueryData(["params"], next);
+  const loadError = [settingQuery, paramsQuery, streetsQuery, pprQuery, listingsQuery, lastBackupQuery].some((query) => query.isError)
+    ? t.loadFailed
+    : "";
 
   useEffect(() => {
-    void initialize();
+    void cleanupLegacyServiceWorker();
+    setDraft((current) => current ?? emptyListing());
   }, []);
 
   useEffect(() => {
@@ -132,25 +141,9 @@ export default function Page() {
     window.localStorage.setItem("lang", next);
   }
 
-  async function initialize() {
-    await cleanupLegacyServiceWorker();
-    await refresh();
-  }
-
-  async function refresh() {
-    try {
-      setLoadError("");
-      const state = await apiJson<AppState>("/api/state");
-      setSetting(state.buyerSetting);
-      setParams(state.generalParams);
-      setStreets(state.streets);
-      setPpr(state.ppr);
-      setListings(state.listings);
-      setLastBackupAtState(state.lastBackupAt);
-      setDraft((current) => current ?? emptyListing());
-    } catch (error) {
-      setLoadError(error instanceof Error ? error.message : t.loadFailed);
-    }
+  // Invalidate every cached collection; mirrors the old full reload after a write.
+  function refresh() {
+    return queryClient.invalidateQueries();
   }
 
   async function persistListing(listing: Listing) {

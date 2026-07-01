@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { exportBackup, importBackup } from "@/lib/sqlite";
+import { exportBackup, importBackup } from "@/lib/services/BackupService";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { deletePpr } from "@/lib/sqlite";
+import { deletePpr } from "@/lib/services/PprService";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
