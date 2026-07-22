@@ -6,7 +6,7 @@
 
 ## 1. 数据从哪里来
 
-系统计算时主要用五类数据：
+系统计算时主要用六类数据：
 
 - `BuyerSetting`：买家设置。包括预算情景、偏好权重和硬性规则。
 - `BudgetScenario`：某一个预算情景，例如 Conservative、Base、Stretch。
@@ -207,6 +207,8 @@ Base 情景如果绝对上限是 239091，拉伸额度 10000
 ```
 
 现实意义：街道价带是人工维护的备用护栏。模型会优先看 PPR，如果 PPR 不足或没有可用样本，才更多依赖这个价带。
+
+注意：街道价带低位或高位任一为 0（未维护）时，价带中位按 0 处理，此时估值锚点会完全退回 PPR 参考价（见 4.4）。
 
 ### 4.3 PPR 参考价
 
@@ -671,11 +673,11 @@ score >= 65：C
 | 翻修状态超过最大可接受翻修程度 | renovation | High | 现金、时间、入住风险 |
 | 翻修状态是 Structural concern | structural | Critical | 结构疑虑，需要专业检查 |
 | 花园小于最低要求 | garden | Medium | 不满足生活方式或转售偏好 |
-| 街道通勤分钟数 > 最大通勤分钟数 | commute | Medium | 日常通勤不符合要求 |
+| 街道通勤分钟数 > 0 且超过最大通勤分钟数（0 表示未测量，不触发） | commute | Medium | 日常通勤不符合要求 |
 | 规划风险是 Directly Adjacent，且规则不允许 | planning-adjacent | reject 为 High，warn 为 Medium | 紧邻项目、道路或施工边界 |
 | 维修预算 >= 维修红旗阈值 | repair-cost | High | 大额维修会影响报价和现金 |
 | 供暖是 oil | oil-heating | Medium | 运行成本、锅炉年龄、升级路径需核实 |
-| 同街 PPR 样本数 < 3 | ppr-low | Info | 成交证据不足 |
+| PPR 证据不足：样本数 < 3 或总权重 < 1.5（见第 8 节） | ppr-low | Info | 成交证据不足 |
 | BER Unknown 或面积缺失 | missing-data | Info | 关键估价信息未查清 |
 
 默认硬规则：
@@ -706,7 +708,7 @@ score >= 65：C
 否则如果 score >= 65 且 listingGap <= 10000：
   结论 = 谨慎推进
 
-否则如果 PPR 样本数 < 3：
+否则如果 PPR 证据不足（样本数 < 3 或总权重 < 1.5，见第 8 节）：
   结论 = 信息不足
 
 否则：
@@ -815,6 +817,7 @@ pageEnd = min(total, page * pageSize)
 - 交易成本默认 8700，现金缓冲 5000。
 - 某街 3 房价带：260000 到 315000，参考面积 98 sqm。
 - 某房挂牌价 295000，3 房，108 sqm，BER C，minor refresh，medium garden，one driveway，None Known planning，维修预算 5000。
+- 未缓存 CSO 指数（不做 PPR 时间折算）。
 
 预算：
 
@@ -858,4 +861,4 @@ PPR 占比 = 2.1 / (2.1 + 3) = 41.18%
 - 改红旗：`lib/valuation.ts` 的 `collectFlags`，以及 `lib/i18n.ts` 的红旗文案。
 - 改默认预算、默认硬规则、默认街道价带：`lib/seed.ts`。
 - 改字段定义：`lib/types.ts`。
-- 改街道筛选：`lib/sqlite.ts` 的 `listStreets`。
+- 改街道筛选：`lib/repositories/StreetRepository.ts` 的 `listStreets`（经 `lib/services/StreetService.ts` 封装）。

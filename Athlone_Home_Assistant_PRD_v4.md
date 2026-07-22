@@ -251,13 +251,13 @@
 
 | 评分维度 | 默认偏好滑块 | 归一后默认权重 | 解释 |
 |---|---:|---:|---|
-| 地段与街道稳定性 | 5 | 25 | 包含街道档案、环境、可达性与长期吸引力 |
+| 地段与街道稳定性 | 5 | 20 | 包含街道档案、环境、可达性与长期吸引力 |
 | 花园与户外空间 | 5 | 20 | 反映用户已明确重视大花园 |
 | BER 与运行成本 | 4 | 16 | 能源等级与未来升级压力 |
 | 规划与未来供给风险 | 4 | 16 | 施工、道路、直接邻接、大型新房替代 |
 | TUS 通勤 | 3 | 12 | 到主要工作地点的实际时间 |
-| 房屋布局 | 2 | 4 | 卧室、储物、厨房与日常使用感 |
-| 停车 | 1 | 3 | 车位与道路停车可行性 |
+| 房屋布局 | 2 | 8 | 卧室、储物、厨房与日常使用感 |
+| 停车 | 1 | 4 | 车位与道路停车可行性 |
 | 转售能力 | 1 | 4 | 主流户型、街道流动性、明显硬伤 |
 
 > 默认总滑块值为 25，归一后为 100。权重会因用户滑块变化自动重算。
@@ -423,24 +423,33 @@
 ```text
 价带中位 = (街道低位 + 街道高位) / 2
 
+PPR 参考价 = 同街可比成交的加权平均
+  过滤非完整市场价样本；VAT-exclusive 样本先 ×1.135 还原；
+  本地缓存了 CSO RPPI 指数时，按 (最新月指数 / 成交月指数) 做时间折算；
+  按成交新旧赋权：1 年内 1.0 / 1-2 年 0.5 / 超 2 年 0.1；最多取最近 12 条
+
+估值锚点 =
+  无可用 PPR         → 价带中位
+  无价带(低/高位为 0) → PPR 参考价
+  两者都有            → 价带中位与 PPR 参考价按占比混合，
+                        PPR 占比 = min(65%, PPR 总权重 / (PPR 总权重 + 3))
+
 面积调整 = 分段递减(
   实际面积 - 参考面积,
   每平方米调整额,
   超出参考面积递减系数
 )
 
-模型合理价 = 价带中位
+模型合理价 = max(0, 估值锚点
   + 面积调整
-  + BER 调整
-  + 翻修调整
-  + 花园调整
-  + 停车调整
-  + 规划调整
-  - 维修预算
+  + 估值锚点 × (BER% + 翻修% + 花园% + 停车% + 规划%)
+  - 维修预算)
 
 建议试探价 = max(0, 模型合理价 - 试探价折让)
 建议最高价 = min(模型合理价 + 最高价弹性, 当前情景绝对上限)
 ```
+
+> 百分比调整乘的是估值锚点而非挂牌价，避免高挂牌放大调整金额。完整推导、默认参数与算例见 `docs/CALCULATION_LOGIC.zh.md` 第 4 节。
 
 默认高级参数：
 
@@ -546,11 +555,15 @@ PPR 可比成交少于 3 笔时，系统必须明确显示“证据不足”。
 - 恢复默认值按钮；
 - “改动预览”：说明这会如何改变当前候选排序。
 
+> **实现状态**：当前设置页可编辑 最低 BER / 最低卧室 / 最小花园 / 维修红旗阈值、估价引擎参数（每平方米调整额 / 试探价折让 / 最高价弹性）与各情景的 AIP / 存款 / 现金缓冲 / 拉伸额度；其余硬规则（最大通勤、可接受翻修、直接邻接容忍度、最低现金缓冲、超预算开关）与 LTV / 印花税 / 各项费用暂无编辑 UI，可经 JSON 备份导入修改。恢复默认与改动预览未实现。
+
 ### F7 Watchlist：梦想排行榜
 
 - 仅显示 A/B 级或用户标星的房源；
 - 排序：总分、红旗数量、挂牌价、看房日期、报价状态；
 - 显示放弃理由和“后悔检查”。
+
+> **实现状态**：当前榜单展示全部房源（按 评级 → 分数 → 看房日期 排序），A/B 或标星过滤与标星入口暂未实现；`starred` 字段已在数据模型中预留。
 
 ### F8 Rejected Reasons：放弃原因库
 
@@ -609,6 +622,7 @@ export interface BudgetScenario {
   movingCost: number
   furnitureBudget: number
   targetCashBuffer: number
+  stretchAmount: number
   enabled: boolean
 }
 
@@ -645,15 +659,18 @@ export interface BuyerSetting {
 
 export interface Listing {
   id: string
+  streetKey: string
   visitDate: string
   address: string
   listingUrl?: string
   listingPrice: number
   bedrooms: 2 | 3 | 4 | 5 | 'unknown'
-  propertyType: 'detached' | 'semi_detached' | 'terraced' | 'end_terrace' | 'duplex' | 'apartment' | 'bungalow' | 'unknown'
+  bathrooms?: number
+  propertyType: string
   sqm?: number
   ber: string
-  heating: 'gas' | 'oil' | 'electric' | 'heat_pump' | 'solid_fuel' | 'mixed' | 'unknown'
+  description?: string
+  heating: string
   renovation: string
   garden: string
   gardenOrientation: string
@@ -670,6 +687,11 @@ export interface Listing {
   offerStatus: string
   checklist: Record<string, string>
   personalNotes?: string
+  starred: boolean
+  rejectedReasons: string[]
+  flagStatus: Record<string, 'unverified' | 'verified' | 'accepted' | 'abandoned'>
+  createdAt: string
+  updatedAt: string
 }
 ```
 
@@ -697,6 +719,7 @@ export interface Listing {
         "movingCost": 1500,
         "furnitureBudget": 4000,
         "targetCashBuffer": 5000,
+        "stretchAmount": 0,
         "enabled": true
       },
       {
@@ -711,6 +734,7 @@ export interface Listing {
         "movingCost": 1500,
         "furnitureBudget": 4000,
         "targetCashBuffer": 5000,
+        "stretchAmount": 10000,
         "enabled": true
       },
       {
@@ -725,6 +749,7 @@ export interface Listing {
         "movingCost": 1500,
         "furnitureBudget": 4000,
         "targetCashBuffer": 3000,
+        "stretchAmount": 15000,
         "enabled": true
       }
     ],

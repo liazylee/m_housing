@@ -4,7 +4,7 @@
 
 ## 1. 项目定位
 
-这是一个基于 Next.js 的个人买房决策辅助工具。它不抓取实时房源，不替代 surveyor、valuer、solicitor 或 lender。系统的核心目标是：
+这是一个基于 Next.js 的个人买房决策辅助工具。它不抓取实时房源，不替代 surveyor、valuer、solicitor 或 lender。（看房录入提供 `/api/scrape` 的 Daft.ie 单房源手动解析辅助，按需解析用户给出的单个房源页，不做批量或定时抓取。）系统的核心目标是：
 
 - 让预算情景可切换、可解释、可重算；
 - 让看房记录结构化，减少现场手写；
@@ -40,10 +40,23 @@ app/
     backup/
     last-backup/
     listings/
+      [id]/
+    lookup/
+      counties/
+      regions/
+      street-grades/
+      street-match/
+      streets/
+    market/
     params/
     ppr/
+      [id]/
+      refresh/
+      stats/
+    scrape/
     settings/
     streets/
+      [selectKey]/
   layout.tsx
   page.tsx
   providers.tsx
@@ -52,16 +65,19 @@ app/
 lib/
   db.ts
   backup.ts
+  i18n.ts
   seed.ts
   types.ts
   valuation.ts
   repositories/
     search.ts
     bootstrap.ts
+    pagination.ts
     SettingsRepository.ts
     StreetRepository.ts
     ListingRepository.ts
     PprRepository.ts
+    LookupRepository.ts
     MarketRepository.ts
     BackupRepository.ts
   services/
@@ -76,6 +92,7 @@ lib/
 
 docs/
   ARCHITECTURE.md
+  CALCULATION_LOGIC.zh.md
 ```
 
 关键文件职责：
@@ -222,11 +239,12 @@ create table cso_series (
 - `GET /api/lookup/street-match?address=`：在街道名中找出现于地址文本的最长匹配，返回 `{selectKey|null}`（抓取后自动挂街道用）。
 - `GET /api/lookup/regions`：去重后的 region 列表。
 - `GET /api/lookup/street-grades`：街道评级枚举 `["S","A","B","C","Watch"]`。
+- `POST /api/scrape`：Daft.ie 单房源解析辅助。请求体传 `{url}`（仅接受 daft.ie 域名，服务端带浏览器 UA 抓取）或 `{html}`（用户从自己浏览器粘贴的页面源码，绕过 Daft 对服务端抓取的 Cloudflare 拦截）；解析页面内嵌的 `__NEXT_DATA__` JSON，返回 `address/listingPrice/bedrooms/bathrooms/propertyType/sqm/ber/description` 中能识别到的部分字段（面积按 ft² 自动换算 m²，BER/房型映射到表单选项值）。仅用于看房录入时手动预填单个房源，不是爬虫。
 - `GET /api/last-backup`：读取上次备份时间 `{ lastBackupAt }`。
 - `GET /api/backup`：导出完整 JSON。
 - `POST /api/backup`：按 `merge` 或 `replace` 导入完整 JSON。
 
-分页/排序/搜索约定：`pageSize` 默认 20、上限 100（streets 沿用旧默认 10、上限 50）；`order` 取 `asc`/`desc`，默认 `desc`；带 `search` 时用与 `q=` 相同的模糊评分，再在结果内分页。无参数的完整数组响应仅保留向后兼容；UI 已改为按需加载：街道/PPR 用 `keys=`/`streetKeys=` 批量取需要的行，数据页的总数用 `page=1&pageSize=1` 信封的 `total` 字段。
+分页/排序/搜索约定：`pageSize` 默认 20、上限 100（streets 沿用旧默认 10、上限 50）；`q=` 模糊搜索另接受 `limit=`（默认 10，自动补全场景用），适用于 `/api/streets?q=`、`/api/ppr?q=`、`/api/ppr?streetKey=`、`/api/lookup/streets?q=`；`order` 取 `asc`/`desc`，默认 `desc`；带 `search` 时用与 `q=` 相同的模糊评分，再在结果内分页。无参数的完整数组响应仅保留向后兼容；UI 已改为按需加载：街道/PPR 用 `keys=`/`streetKeys=` 批量取需要的行，数据页的总数用 `page=1&pageSize=1` 信封的 `total` 字段。
 
 ## 8. 数据管理
 
