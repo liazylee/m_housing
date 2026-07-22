@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getStreets, listStreets, searchStreets, upsertStreet } from "@/lib/services/StreetService";
+import { getStreets, getStreetsByKeys, listStreets, searchStreets, upsertStreet } from "@/lib/services/StreetService";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,6 +10,10 @@ export function GET(request: Request) {
   const limit = Number(url.searchParams.get("limit") ?? 10);
   if (query !== null) {
     return NextResponse.json(searchStreets(query, limit));
+  }
+  // Repeated ?keys= params so select keys are encoded individually.
+  if (url.searchParams.has("keys")) {
+    return NextResponse.json(getStreetsByKeys(url.searchParams.getAll("keys").map((key) => key.trim()).filter(Boolean)));
   }
 
   const hasListFilters = ["region", "grade", "beds", "maxBudget", "page", "pageSize", "sort", "order", "search"].some((key) => url.searchParams.has(key));

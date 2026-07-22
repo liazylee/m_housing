@@ -1,0 +1,151 @@
+import "server-only";
+
+import type { CsoAreaOption, MarketSnapshot } from "../types";
+import { ensureSeeded } from "../repositories/bootstrap";
+import { getCsoMeta, getSeriesPoints, replaceCsoData, type CsoSeriesRow } from "../repositories/MarketRepository";
+
+// CSO PxStat integration: fetch two official tables, cache EVERY Eircode
+// area's median series plus every RPPI region, all in SQLite. Refresh is
+// user-triggered only — the app stays fully usable offline with the cache.
+
+const csoBase = "https://ws.cso.ie/public/api.restful/PxStat.Data.Cube_API.ReadDataset";
+// HPM09: Residential Property Price Index by region (deflator source).
+const hpm09Url = `${csoBase}/HPM09/JSON-stat/2.0/en`;
+// HPM08: rolling 12-month mean/median sale price by Eircode routing key.
+const hpm08Url = `${csoBase}/HPM08/JSON-stat/2.0/en`;
+
+// HPM09 region code for the deflator used by the valuation engine
+// (Athlone comparables -> "Midland - houses").
+const rppiDeflatorRegion = "14";
+export const defaultCsoArea = "N37";
+
+// HPM08 dimension codes: dwelling status x buyer type combos per series.
+const medianSeriesSpecs = [
+  { series: "median_all", dwellingStatus: "-", buyerType: "-" },
+  { series: "median_ftb", dwellingStatus: "-", buyerType: "02" },
+  { series: "median_new", dwellingStatus: "01", buyerType: "-" },
+  { series: "median_existing", dwellingStatus: "02", buyerType: "-" }
+] as const;
+
+type JsonStat = {
+  id: string[];
+  size: number[];
+  dimension: Record<string, { category: { index: string[] | Record<string, number>; label: Record<string, string> } }>;
+  value: Array<number | null>;
+};
+
+function categoryCodes(dataset: JsonStat, dimension: string): string[] {
+  const index = dataset.dimension[dimension].category.index;
+  return Array.isArray(index)
+    ? index
+    : Object.entries(index).sort((a, b) => a[1] - b[1]).map(([code]) => code);
+}
+
+function categoryPosition(dataset: JsonStat, dimension: string, code: string): number {
+  const position = categoryCodes(dataset, dimension).indexOf(code);
+  if (position < 0) throw new Error(`CSO dataset is missing code ${code} in dimension ${dimension}`);
+  return position;
+}
+
+function valueAt(dataset: JsonStat, coordinates: Record<string, number>): number | null {
+  let flatIndex = 0;
+  dataset.id.forEach((dimension, n) => {
+    flatIndex = flatIndex * dataset.size[n] + coordinates[dimension];
+  });
+  return dataset.value[flatIndex] ?? null;
+}
+
+// "202605" -> "2026-05"
+function formatMonth(code: string): string {
+  return `${code.slice(0, 4)}-${code.slice(4, 6)}`;
+}
+
+async function fetchJsonStat(url: string): Promise<JsonStat> {
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`CSO request failed: ${response.status}`);
+  return response.json() as Promise<JsonStat>;
+}
+
+export function getMarketSnapshot(area?: string): MarketSnapshot {
+  ensureSeeded();
+  const meta = getCsoMeta();
+  const selected = area || defaultCsoArea;
+  if (!meta) {
+    return {
+      updatedAt: null,
+      area: selected,
+      areas: [],
+      median: [],
+      medianFtb: [],
+      medianNew: [],
+      medianExisting: [],
+      rppiMidlandHouses: []
+    };
+  }
+  const valid = meta.areas.some((option) => option.code === selected) ? selected : defaultCsoArea;
+  return {
+    updatedAt: meta.updatedAt,
+    area: valid,
+    areas: meta.areas,
+    median: getSeriesPoints("median_all", valid),
+    medianFtb: getSeriesPoints("median_ftb", valid),
+    medianNew: getSeriesPoints("median_new", valid),
+    medianExisting: getSeriesPoints("median_existing", valid),
+    rppiMidlandHouses: getSeriesPoints("rppi", rppiDeflatorRegion)
+  };
+}
+
+export async function refreshMarketData(area?: string): Promise<MarketSnapshot> {
+  ensureSeeded();
+  const [hpm09, hpm08] = await Promise.all([fetchJsonStat(hpm09Url), fetchJsonStat(hpm08Url)]);
+  const rows: CsoSeriesRow[] = [];
+
+  // Every RPPI region series (HPM09, index statistic).
+  const rppiStatistic = categoryPosition(hpm09, "STATISTIC", "HPM09C01");
+  const rppiMonths = categoryCodes(hpm09, "TLIST(M1)");
+  for (const [regionPosition, region] of categoryCodes(hpm09, "C02803V03373").entries()) {
+    rppiMonths.forEach((monthCode, monthPosition) => {
+      rows.push({
+        series: "rppi",
+        area: region,
+        month: formatMonth(monthCode),
+        value: valueAt(hpm09, { STATISTIC: rppiStatistic, "TLIST(M1)": monthPosition, C02803V03373: regionPosition })
+      });
+    });
+  }
+
+  // Every Eircode area x the four median series (HPM08, executions).
+  const medianStatistic = categoryPosition(hpm08, "STATISTIC", "HPM08C02");
+  const executions = categoryPosition(hpm08, "C03341V04028", "02");
+  const months = categoryCodes(hpm08, "TLIST(M1)");
+  const areaCodes = categoryCodes(hpm08, "C03349V04063");
+  const areaLabels = hpm08.dimension["C03349V04063"].category.label;
+  for (const spec of medianSeriesSpecs) {
+    const dwellingStatus = categoryPosition(hpm08, "C03346V04033", spec.dwellingStatus);
+    const buyerType = categoryPosition(hpm08, "C03344V04031", spec.buyerType);
+    for (const [areaPosition, areaCode] of areaCodes.entries()) {
+      months.forEach((monthCode, monthPosition) => {
+        rows.push({
+          series: spec.series,
+          area: areaCode,
+          month: formatMonth(monthCode),
+          value: valueAt(hpm08, {
+            STATISTIC: medianStatistic,
+            "TLIST(M1)": monthPosition,
+            C03346V04033: dwellingStatus,
+            C03349V04063: areaPosition,
+            C03341V04028: executions,
+            C03344V04031: buyerType
+          })
+        });
+      });
+    }
+  }
+
+  const areas: CsoAreaOption[] = areaCodes.map((code) => ({
+    code,
+    label: code === "-" ? "All Ireland" : areaLabels[code] ?? code
+  }));
+  replaceCsoData({ updatedAt: new Date().toISOString(), areas }, rows);
+  return getMarketSnapshot(area);
+}

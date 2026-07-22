@@ -6,6 +6,7 @@ import type {
   GeneralParams,
   Listing,
   ListingEvaluation,
+  MarketSeriesPoint,
   PprComparable,
   RedFlag,
   ScorePreference,
@@ -62,7 +63,8 @@ export function evaluateListing(
   setting: BuyerSetting,
   params: GeneralParams,
   ppr: PprComparable[],
-  lang: Lang = "en"
+  lang: Lang = "en",
+  priceIndex?: MarketSeriesPoint[] | null
 ): ListingEvaluation {
   const vm = messages[lang].valuation;
   const scenario = activeScenario(setting);
@@ -72,7 +74,8 @@ export function evaluateListing(
   const high = bedrooms === 4 ? street.bed4High : street.bed3High;
   const refSqm = bedrooms === 4 ? street.bed4RefSqm : street.bed3RefSqm;
   const bandMid = low > 0 && high > 0 ? (low + high) / 2 : 0;
-  const pprReference = calculatePprReference(ppr, street.selectKey, bedrooms);
+  const indexLookup = buildPriceIndexLookup(priceIndex);
+  const pprReference = calculatePprReference(ppr, street.selectKey, bedrooms, indexLookup);
   const anchor = calculateValuationAnchor(bandMid, pprReference.referencePrice, pprReference.totalWeight);
   const valuationBase = anchor.price;
   const sqmDelta = typeof listing.sqm === "number" && refSqm > 0 ? listing.sqm - refSqm : 0;
@@ -132,14 +135,33 @@ export function evaluateListing(
     budget,
     flags,
     pprSampleCount,
-    pprEvidence: hasEnoughPprEvidence ? "Enough" : "Insufficient"
+    pprEvidence: hasEnoughPprEvidence ? "Enough" : "Insufficient",
+    pprIndexed: indexLookup !== null
   };
+}
+
+// Month ("2026-05") -> index value, plus the latest available value. Built
+// from the cached CSO RPPI series; null when no series is available.
+type PriceIndexLookup = { byMonth: Map<string, number>; latest: number };
+
+function buildPriceIndexLookup(series?: MarketSeriesPoint[] | null): PriceIndexLookup | null {
+  if (!series || series.length === 0) return null;
+  const byMonth = new Map<string, number>();
+  let latest = 0;
+  for (const point of series) {
+    if (typeof point.value === "number" && point.value > 0) {
+      byMonth.set(point.month, point.value);
+      latest = point.value;
+    }
+  }
+  return latest > 0 ? { byMonth, latest } : null;
 }
 
 function calculatePprReference(
   ppr: PprComparable[],
   streetKey: string,
-  bedrooms: 3 | 4
+  bedrooms: 3 | 4,
+  indexLookup: PriceIndexLookup | null
 ): { referencePrice: number | null; usedCount: number; totalWeight: number } {
   const streetSamples = ppr.filter((item) => isUsablePprSample(item, streetKey));
   const exactBedrooms = streetSamples.filter((item) => item.bedrooms === bedrooms);
@@ -150,7 +172,7 @@ function calculatePprReference(
   const recentSamples = candidateSamples
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, maxRecentPprSamples);
-  const weighted = weightedAveragePpr(recentSamples);
+  const weighted = weightedAveragePpr(recentSamples, indexLookup);
 
   return { referencePrice: weighted.price, usedCount: recentSamples.length, totalWeight: weighted.totalWeight };
 }
@@ -175,13 +197,18 @@ function isUsablePprSample(item: PprComparable, streetKey: string): boolean {
   return item.streetKey === streetKey && item.price > 0 && item.notFullMarketPrice !== true;
 }
 
-function pprPriceForValuation(item: PprComparable): number {
-  return item.vatExclusive === true ? item.price * (1 + pprVatExclusiveGrossUpRate) : item.price;
+function pprPriceForValuation(item: PprComparable, indexLookup: PriceIndexLookup | null): number {
+  const grossPrice = item.vatExclusive === true ? item.price * (1 + pprVatExclusiveGrossUpRate) : item.price;
+  if (!indexLookup) return grossPrice;
+  // Index the sale price to the latest month so a 2021 sale competes on
+  // today's price level instead of dragging the anchor down.
+  const saleMonthIndex = indexLookup.byMonth.get(item.date.slice(0, 7));
+  return saleMonthIndex ? grossPrice * (indexLookup.latest / saleMonthIndex) : grossPrice;
 }
 
-function weightedAveragePpr(samples: PprComparable[]): { price: number | null; totalWeight: number } {
+function weightedAveragePpr(samples: PprComparable[], indexLookup: PriceIndexLookup | null): { price: number | null; totalWeight: number } {
   const weighted = samples
-    .map((sample) => ({ price: pprPriceForValuation(sample), weight: pprRecencyWeight(sample.date) }))
+    .map((sample) => ({ price: pprPriceForValuation(sample, indexLookup), weight: pprRecencyWeight(sample.date) }))
     .filter((sample) => sample.weight > 0);
   const totalWeight = weighted.reduce((sum, sample) => sum + sample.weight, 0);
   if (totalWeight <= 0) return { price: null, totalWeight: 0 };
@@ -264,7 +291,8 @@ function collectFlags(
   if (gardenRank[listing.garden] && gardenRank[listing.garden] < gardenRank[rules.minGarden]) {
     flags.push(flag("garden", "Medium"));
   }
-  if (street.commuteMinutes > rules.maxCommuteMinutes) {
+  // commuteMinutes <= 0 means the street's commute has not been measured yet.
+  if (street.commuteMinutes > 0 && street.commuteMinutes > rules.maxCommuteMinutes) {
     flags.push(flag("commute", "Medium"));
   }
   if (listing.planningRisk === "Directly Adjacent" && rules.directPlanningAdjacent !== "allow") {

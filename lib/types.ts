@@ -169,6 +169,61 @@ export interface ListingEvaluation {
   flags: RedFlag[];
   pprSampleCount: number;
   pprEvidence: "Enough" | "Insufficient";
+  // True when PPR sample prices were indexed to the latest month via the
+  // cached CSO RPPI series before averaging.
+  pprIndexed: boolean;
+}
+
+// One monthly point of a CSO market series ("2026-05" style month keys).
+export interface MarketSeriesPoint {
+  month: string;
+  value: number | null;
+}
+
+// An Eircode routing-key area of the CSO HPM08 table ("N37" -> "N37: Athlone";
+// "-" is the all-Ireland aggregate).
+export interface CsoAreaOption {
+  code: string;
+  label: string;
+}
+
+// Small meta record kept alongside the cso_series table.
+export interface CsoMeta {
+  updatedAt: string;
+  areas: CsoAreaOption[];
+}
+
+// What the market tab and valuation read: series for ONE selected area plus
+// the RPPI deflator. Assembled from the cso_series cache; updatedAt is null
+// when no CSO data has been cached yet.
+export interface MarketSnapshot {
+  updatedAt: string | null;
+  area: string;
+  areas: CsoAreaOption[];
+  // HPM08 rolling 12-month median sale price (executions) for `area`.
+  median: MarketSeriesPoint[];
+  medianFtb: MarketSeriesPoint[];
+  medianNew: MarketSeriesPoint[];
+  medianExisting: MarketSeriesPoint[];
+  // HPM09 "Midland - houses" RPPI (2015=100) — deflator for old PPR sales.
+  rppiMidlandHouses: MarketSeriesPoint[];
+}
+
+// Yearly aggregates of the locally imported PPR rows for one scope.
+export interface PprYearlyStat {
+  year: string;
+  count: number;
+  newCount: number;
+  secondHandCount: number;
+  median: number | null;
+  p25: number | null;
+  p75: number | null;
+}
+
+export interface PprStatsResult {
+  scope: string;
+  latestDate: string | null;
+  years: PprYearlyStat[];
 }
 
 export interface AppBackup {

@@ -15,7 +15,11 @@ import hashlib
 import json
 import re
 import sqlite3
+import ssl
+import tempfile
 import unicodedata
+import urllib.error
+import urllib.request
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
@@ -29,6 +33,29 @@ DEFAULT_CSV = ROOT / "PPR-ALL.csv"
 DEFAULT_DB = ROOT / "data" / "athlone-home-assistant.sqlite"
 DEFAULT_COUNTIES = ("Westmeath", "Roscommon")
 TODAY = datetime.now().date().isoformat()
+
+# PSRA publishes per-month all-county CSVs at a predictable URL (~600 KB each).
+PPR_MONTH_URL = (
+    "https://www.propertypriceregister.ie/website/npsra/ppr/npsra-ppr.nsf/"
+    "Downloads/PPR-{ym}.csv/$FILE/PPR-{ym}.csv"
+)
+
+# Slim nationwide table used only for market statistics (no street matching,
+# no address stored). Mirrors the DDL in lib/db.ts; created by whichever side
+# runs first.
+NATIONAL_DDL = """
+create table if not exists ppr_national (
+  id text primary key,
+  county text not null,
+  date text not null,
+  price real not null,
+  not_full_market integer not null,
+  vat_exclusive integer not null,
+  is_new integer not null
+);
+create index if not exists idx_ppr_national_county_date on ppr_national(county, date);
+create index if not exists idx_ppr_national_date on ppr_national(date);
+"""
 
 GENERIC_ADDRESS_PARTS = {
     "apartment",
@@ -208,10 +235,16 @@ def find_column(row: dict[str, str], expected: str) -> str:
 
 
 def extract_house_number(part: str) -> tuple[str, str]:
-    part = (part or "").strip()
+    # Strip leading separator junk left over by earlier cleanups ("/21 Corran
+    # Riada", ". 5 Tailteann Court") so the number patterns can anchor.
+    part = (part or "").strip(" ,.-/")
+    # Number lists may be separated by "-", "/", "and", "&" or, in PPR multi-unit
+    # rows, by bare whitespace ("89 90 91 92 102 103"), and may carry a
+    # "Nos"/"Houses" style prefix ("Nos 2 & 3 Tarmon Manor").
+    number_list = r"[0-9]+[a-zA-Z]?(?:(?:\s*(?:-|/|and|&)\s*|\s+)[0-9]+[a-zA-Z]?)*"
     patterns = (
-        r"^(?:house\s+)?(?:no|number)\.?\s*([0-9]+[a-zA-Z]?(?:\s*(?:-|/|and|&)\s*[0-9]+[a-zA-Z]?)*)(?:\b|,)\s*",
-        r"^([0-9]+[a-zA-Z]?(?:\s*(?:-|/|and|&)\s*[0-9]+[a-zA-Z]?)*)(?:\b|,)\s*",
+        rf"^(?:houses?\s+)?(?:no|nos|number|numbers)\.?\s*({number_list})(?:\b|,)\s*",
+        rf"^(?:houses?\s+)?({number_list})(?:\b|,)\s*",
     )
     for pattern in patterns:
         match = re.match(pattern, part, flags=re.I)
@@ -418,7 +451,8 @@ def make_street_profile(key: str, name: str, county: str, sample_address: str, s
         "streetGrade": "Watch",
         "locationScore": 3,
         "commuteScore": 3,
-        "commuteMinutes": 999,
+        # 0 means "not measured yet"; the commute red flag skips unknown values.
+        "commuteMinutes": 0,
         "typicalBuildEra": ["Mixed"],
         "typicalBER": ["Mixed"],
         "typicalGarden": "Mixed",
@@ -494,15 +528,179 @@ def convert_row(
     return item, match
 
 
+def is_new_description(description: str) -> bool:
+    lowered = (description or "").lower()
+    # "New Dwelling house /Apartment" plus the Irish-language "... Nua" rows.
+    return "new" in lowered or "nua" in lowered
+
+
+def national_tuple(row: dict[str, str]) -> tuple[Any, ...] | None:
+    try:
+        sale_date = parse_date(row[find_column(row, "Date of Sale (dd/mm/yyyy)")])
+        price = parse_price(row[find_column(row, "Price")])
+    except (KeyError, ValueError):
+        return None
+    county = (row.get("County") or "").strip()
+    if not county:
+        return None
+    address = (row.get("Address") or "").strip()
+    return (
+        make_ppr_id(sale_date, address, county, price),
+        county,
+        sale_date,
+        price,
+        1 if parse_bool(row.get("Not Full Market Price", "")) else 0,
+        1 if parse_bool(row.get("VAT Exclusive", "")) else 0,
+        1 if is_new_description(row.get("Description of Property", "")) else 0,
+    )
+
+
+def bootstrap_national(conn: sqlite3.Connection, csv_path: Path) -> int:
+    with open(csv_path, newline="", encoding=detect_encoding(csv_path)) as handle:
+        rows = [t for t in (national_tuple(row) for row in csv.DictReader(handle)) if t]
+    with conn:
+        conn.executemany(
+            "insert or replace into ppr_national values (?, ?, ?, ?, ?, ?, ?)", rows
+        )
+    return len(rows)
+
+
+def recent_months(count: int) -> list[str]:
+    today = datetime.now().date()
+    year, month = today.year, today.month
+    months: list[str] = []
+    for _ in range(count):
+        months.append(f"{year:04d}-{month:02d}")
+        month -= 1
+        if month == 0:
+            year, month = year - 1, 12
+    return months
+
+
+def download_month_csv(ym: str, dest_dir: Path) -> Path | None:
+    url = PPR_MONTH_URL.format(ym=ym)
+    # propertypriceregister.ie serves an incomplete TLS chain; the data is
+    # public, so fetch without verification rather than bundling their CA.
+    context = ssl._create_unverified_context()  # noqa: S323
+    try:
+        with urllib.request.urlopen(url, context=context, timeout=60) as response:
+            payload = response.read()
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return None
+    if b"Date of Sale" not in payload[:200]:
+        return None
+    path = dest_dir / f"PPR-{ym}.csv"
+    path.write_bytes(payload)
+    return path
+
+
+def refresh_from_downloads(args: argparse.Namespace) -> dict[str, Any]:
+    conn = sqlite3.connect(args.db, timeout=30)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(NATIONAL_DDL)
+
+    summary: dict[str, Any] = {
+        "months": [],
+        "nationalRows": 0,
+        "comparablesRows": 0,
+        "newStreets": 0,
+        "bootstrappedNational": 0,
+    }
+
+    national_count = conn.execute("select count(*) from ppr_national").fetchone()[0]
+    if national_count == 0 and args.csv.exists():
+        summary["bootstrappedNational"] = bootstrap_national(conn, args.csv)
+
+    counties = {county.strip().lower() for county in args.county}
+    existing_streets = load_existing_streets(conn)
+    aliases = build_aliases(existing_streets)
+    county_placeholders = ",".join("?" for _ in counties)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        for ym in recent_months(args.months):
+            month_csv = download_month_csv(ym, Path(tmp))
+            if month_csv is None:
+                continue
+            with open(month_csv, newline="", encoding=detect_encoding(month_csv)) as handle:
+                rows = list(csv.DictReader(handle))
+
+            national_rows = [t for t in (national_tuple(row) for row in rows) if t]
+            comparable_items: list[dict[str, Any]] = []
+            new_street_names: dict[str, tuple[str, str, str]] = {}
+            street_counts: Counter[str] = Counter()
+            for row in rows:
+                county = (row.get("County") or "").strip()
+                if county.lower() not in counties:
+                    continue
+                item, match = convert_row(row, aliases, existing_streets)
+                comparable_items.append(item)
+                street_counts[match.key] += 1
+                if not match.matched_existing and match.key not in existing_streets:
+                    new_street_names.setdefault(match.key, (match.name, county, item["address"]))
+
+            with conn:
+                # Replace the whole month so late filings and PSRA price
+                # revisions do not leave stale or duplicate rows behind.
+                conn.execute("delete from ppr_national where date like ?", (f"{ym}%",))
+                conn.executemany(
+                    "insert or replace into ppr_national values (?, ?, ?, ?, ?, ?, ?)",
+                    national_rows,
+                )
+                conn.execute(
+                    f"""
+                    delete from ppr
+                    where date like ?
+                      and json_extract(data, '$.source') = 'PPR-ALL.csv'
+                      and lower(json_extract(data, '$.county')) in ({county_placeholders})
+                    """,
+                    (f"{ym}%", *counties),
+                )
+                for key, (name, county, sample_address) in new_street_names.items():
+                    profile = make_street_profile(key, name, county, sample_address, street_counts[key])
+                    conn.execute(
+                        """
+                        insert into streets (select_key, region, street_grade, data)
+                        values (?, ?, ?, ?)
+                        on conflict(select_key) do nothing
+                        """,
+                        (key, profile["region"], profile["streetGrade"], json.dumps(profile, ensure_ascii=False)),
+                    )
+                    existing_streets[key] = profile
+                for item in comparable_items:
+                    conn.execute(
+                        """
+                        insert into ppr (id, street_key, date, data)
+                        values (?, ?, ?, ?)
+                        on conflict(id) do update set
+                          street_key = excluded.street_key,
+                          date = excluded.date,
+                          data = excluded.data
+                        """,
+                        (item["id"], item["streetKey"], item["date"], json.dumps(item, ensure_ascii=False)),
+                    )
+
+            summary["months"].append(ym)
+            summary["nationalRows"] += len(national_rows)
+            summary["comparablesRows"] += len(comparable_items)
+            summary["newStreets"] += len(new_street_names)
+
+    return summary
+
+
 def import_ppr(args: argparse.Namespace) -> None:
     conn = sqlite3.connect(args.db)
     conn.row_factory = sqlite3.Row
 
     existing_streets = load_existing_streets(conn)
+    # Streets referenced by listings may carry user edits (grades, price bands,
+    # commute); never drop them on --replace-source.
+    listing_street_keys = {
+        row["street_key"] for row in conn.execute("select distinct street_key from listings")
+    }
     if args.replace_source:
         existing_streets = {
             key: data for key, data in existing_streets.items()
-            if data.get("source") != "PPR-ALL.csv"
+            if data.get("source") != "PPR-ALL.csv" or key in listing_street_keys
         }
     aliases = build_aliases(existing_streets)
     counties = {county.strip().lower() for county in args.county}
@@ -537,7 +735,15 @@ def import_ppr(args: argparse.Namespace) -> None:
     with conn:
         if args.replace_source:
             conn.execute("delete from ppr where json_extract(data, '$.source') = 'PPR-ALL.csv'")
-            conn.execute("delete from streets where json_extract(data, '$.source') = 'PPR-ALL.csv'")
+            placeholders = ",".join("?" for _ in listing_street_keys) or "''"
+            conn.execute(
+                f"""
+                delete from streets
+                where json_extract(data, '$.source') = 'PPR-ALL.csv'
+                  and select_key not in ({placeholders})
+                """,
+                tuple(listing_street_keys),
+            )
 
         for key, (name, county, sample_address) in new_street_names.items():
             profile = make_street_profile(key, name, county, sample_address, street_counts[key])
@@ -604,10 +810,44 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Delete PPR/street rows previously created from PPR-ALL.csv before importing.",
     )
+    parser.add_argument(
+        "--download",
+        action="store_true",
+        help="Download the most recent monthly CSVs from propertypriceregister.ie and import them "
+        "(national stats table + comparables for the configured counties).",
+    )
+    parser.add_argument("--months", type=int, default=3, help="How many recent months to download (default 3)")
+    parser.add_argument(
+        "--bootstrap-national",
+        action="store_true",
+        help="(Re)build the nationwide ppr_national stats table from the full --csv file.",
+    )
+    parser.add_argument("--json", action="store_true", help="Print a machine-readable JSON summary as the last line")
     args = parser.parse_args()
     args.county = args.county or list(DEFAULT_COUNTIES)
     return args
 
 
+def main() -> None:
+    args = parse_args()
+    if args.bootstrap_national:
+        conn = sqlite3.connect(args.db, timeout=30)
+        conn.executescript(NATIONAL_DDL)
+        imported = bootstrap_national(conn, args.csv)
+        result = {"bootstrappedNational": imported}
+        print(json.dumps(result) if args.json else f"Bootstrapped ppr_national: {imported} rows")
+        return
+    if args.download:
+        summary = refresh_from_downloads(args)
+        if args.json:
+            print(json.dumps(summary))
+        else:
+            print(f"Refreshed months {summary['months']}: {summary['nationalRows']} national rows, "
+                  f"{summary['comparablesRows']} comparables, {summary['newStreets']} new streets, "
+                  f"bootstrapped {summary['bootstrappedNational']}")
+        return
+    import_ppr(args)
+
+
 if __name__ == "__main__":
-    import_ppr(parse_args())
+    main()

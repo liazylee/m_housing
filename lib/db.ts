@@ -3,12 +3,12 @@ import "server-only";
 import Database from "better-sqlite3";
 import path from "node:path";
 import fs from "node:fs";
-import type { BuyerSetting, GeneralParams } from "./types";
+import type { BuyerSetting, CsoMeta, GeneralParams } from "./types";
 
 // SQLite layer: connection, schema, indexes, transactions and low-level
 // meta key/value helpers. No entity business logic lives here.
 
-export type JsonValue = BuyerSetting | GeneralParams | string | boolean;
+export type JsonValue = BuyerSetting | CsoMeta | GeneralParams | string | boolean;
 
 const dbPath = process.env.SQLITE_DB_PATH ?? path.join(process.cwd(), "data", "athlone-home-assistant.sqlite");
 
@@ -50,6 +50,32 @@ sqlite.exec(`
   create index if not exists idx_listings_street_key on listings(street_key);
   create index if not exists idx_ppr_street_key on ppr(street_key);
   create index if not exists idx_ppr_date on ppr(date);
+
+  -- Slim nationwide PPR rows for market statistics only (no street matching,
+  -- no address). Populated/refreshed by scripts/import_ppr.py; excluded from
+  -- JSON backups because it is rebuildable from public data.
+  create table if not exists ppr_national (
+    id text primary key,
+    county text not null,
+    date text not null,
+    price real not null,
+    not_full_market integer not null,
+    vat_exclusive integer not null,
+    is_new integer not null
+  );
+  create index if not exists idx_ppr_national_county_date on ppr_national(county, date);
+  create index if not exists idx_ppr_national_date on ppr_national(date);
+
+  -- Cached CSO series for every HPM08 Eircode area (median_all/median_ftb/
+  -- median_new/median_existing) and every HPM09 RPPI region (series 'rppi').
+  -- Replaced wholesale on each manual CSO refresh; not part of JSON backups.
+  create table if not exists cso_series (
+    series text not null,
+    area text not null,
+    month text not null,
+    value real,
+    primary key (series, area, month)
+  );
   create index if not exists idx_streets_region on streets(region);
   create index if not exists idx_streets_grade on streets(street_grade);
 `);

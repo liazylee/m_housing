@@ -22,6 +22,11 @@ export function searchStreets(query: string, limit = 10): StreetProfile[] {
   return StreetRepository.searchStreets(query, limit);
 }
 
+export function getStreetsByKeys(selectKeys: string[]): StreetProfile[] {
+  ensureSeeded();
+  return StreetRepository.getStreetsByKeys(selectKeys);
+}
+
 export function upsertStreet(street: StreetProfile) {
   ensureSeeded();
   StreetRepository.upsertStreet(street);

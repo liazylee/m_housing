@@ -62,12 +62,15 @@ lib/
     StreetRepository.ts
     ListingRepository.ts
     PprRepository.ts
+    MarketRepository.ts
     BackupRepository.ts
   services/
     SettingsService.ts
     StreetService.ts
     ListingService.ts
     PprService.ts
+    PprRefreshService.ts
+    MarketService.ts
     BackupService.ts
     LookupService.ts
 
@@ -77,7 +80,7 @@ docs/
 
 关键文件职责：
 
-- `app/page.tsx`：主工作台。包含首页、街道筛选、看房录入、红旗、榜单、设置、数据管理几个 tab。数据通过 TanStack Query 按模块懒加载（settings / params / streets / ppr / listings / lastBackup 各自一个缓存），写入后调用 `invalidateQueries()` 刷新。
+- `app/page.tsx`：主工作台。包含首页、街道筛选、行情、看房录入、红旗、榜单、设置、数据管理几个 tab。行情 tab 展示 CSO 中位价曲线（区域可选全部 140 个 Eircode 区域或全爱尔兰汇总，叠加当前预算情景的绝对上限/舒适买入价参考线）、PPR 年度趋势图（范围可选 Athlone 镇 / 全爱尔兰 / 任一郡；中位价 + P25–P75 区间、成交量新旧拆分）和 PPR 分页浏览（仅本地两郡数据，全国表不存地址）；页内有"刷新 CSO 数据"和"刷新 PPR 数据"两个手动刷新按钮。图表为内联 SVG，无图表依赖。数据通过 TanStack Query 按模块懒加载（settings / params / streets / ppr / listings / lastBackup 各自一个缓存），写入后调用 `invalidateQueries()` 刷新。
 - `app/providers.tsx`：客户端 `QueryClientProvider`，在 `layout.tsx` 中包裹整个应用。
 - `app/api/**/route.ts`：服务端 API。只负责 HTTP、解析参数、调用 Service，不含 SQL。
 - `lib/db.ts`：SQLite 连接、表结构、索引，以及 `meta` 键值读写（`getMeta`/`setMeta`）。
@@ -131,8 +134,8 @@ docs/
    - `meta.lastBackupAt`
    - `streets`
    - `ppr`
-5. 页面通过 TanStack Query 分别调用 `/api/settings`、`/api/params`、`/api/streets`、`/api/ppr`、`/api/listings`、`/api/last-backup` 懒加载各模块数据。
-6. 每条 listing 在页面中通过 `evaluateListing()` 实时生成展示结果。
+5. 页面通过 TanStack Query 分别调用 `/api/settings`、`/api/params`、`/api/listings`、`/api/last-backup` 懒加载各模块数据；街道与 PPR 不再整表下载，而是根据"看房记录 + 当前草稿"用到的街道键，按需调用 `/api/streets?keys=...` 和 `/api/ppr?streetKeys=...`。
+6. 每条 listing 在页面中通过 `evaluateListing()` 实时生成展示结果；街道档案缺失的 listing 显示"街道档案缺失"，不再退回到任意街道估价。
 
 ## 6. SQLite 数据结构
 
@@ -165,6 +168,30 @@ create table listings (
   visit_date text not null,
   data text not null
 );
+
+-- 全国 PPR 轻量统计表：无地址、无街道匹配，仅供行情统计。
+-- 由 scripts/import_ppr.py 建立/刷新；不进 JSON 备份（可随时从公开数据重建）。
+create table ppr_national (
+  id text primary key,
+  county text not null,
+  date text not null,
+  price real not null,
+  not_full_market integer not null,
+  vat_exclusive integer not null,
+  is_new integer not null
+);
+
+-- CSO 序列缓存：HPM08 全部 140 个 Eircode 区域的 4 条中位价序列
+-- （median_all/median_ftb/median_new/median_existing）+ HPM09 全部 RPPI
+-- 区域（series='rppi'）。每次 CSO 刷新整表替换；区域标签存 meta.csoMeta；
+-- 不进 JSON 备份。
+create table cso_series (
+  series text not null,
+  area text not null,
+  month text not null,
+  value real,
+  primary key (series, area, month)
+);
 ```
 
 `data` 字段保存完整 JSON 对象；常用筛选字段单独冗余为列，便于排序和索引。这样既保留结构化查询能力，也减少业务字段变化时的迁移成本。
@@ -180,20 +207,26 @@ create table listings (
 - `GET /api/listings`：读取看房记录。无查询参数时返回完整数组；带 `page`/`pageSize`/`status`/`street`/`sort`/`order`/`search` 时返回分页信封 `{page,pageSize,total,items}`。
 - `POST /api/listings` / `PUT /api/listings`：新增或更新看房记录。
 - `DELETE /api/listings/[id]`：删除看房记录。
-- `GET /api/streets`：读取街道档案。无参数返回完整数组；`q=` 走模糊搜索；带 `region`/`grade`/`beds`/`maxBudget`/`page`/`pageSize`/`sort`/`order`/`search` 时返回分页信封。
+- `GET /api/streets`：读取街道档案。无参数返回完整数组；`q=` 走模糊搜索；重复的 `keys=` 参数（`?keys=a&keys=b`）按 selectKey 批量返回；带 `region`/`grade`/`beds`/`maxBudget`/`page`/`pageSize`/`sort`/`order`/`search` 时返回分页信封。
 - `POST /api/streets` / `PUT /api/streets`：新增或更新街道档案。
 - `DELETE /api/streets/[selectKey]`：删除街道档案。
-- `GET /api/ppr`：读取 PPR 样本。无参数返回完整数组；`q=` 走模糊搜索；`streetKey=` 返回某街道近样本；带 `page`/`pageSize`/`street`/`dateFrom`/`dateTo`/`priceMin`/`priceMax`/`sort`/`order`/`search` 时返回分页信封。
+- `GET /api/ppr`：读取 PPR 样本。无参数返回完整数组（仅保留向后兼容，UI 不再调用）；`q=` 走模糊搜索；`streetKey=` 返回某街道近样本；重复的 `streetKeys=` 参数按街道键批量返回全部样本；带 `page`/`pageSize`/`street`/`dateFrom`/`dateTo`/`priceMin`/`priceMax`/`sort`/`order`/`search` 时返回分页信封。
 - `POST /api/ppr` / `PUT /api/ppr`：新增或更新 PPR 样本。
 - `DELETE /api/ppr/[id]`：删除 PPR 样本。
+- `GET /api/ppr/stats?scope=`：PPR 年度统计，返回每年成交量、新房/二手拆分和中位价、P25、P75。`athlone`/`westmeath`/`roscommon` 读街道匹配的 `ppr` 表；`national` 与 `county:<郡名>` 读全国轻量表 `ppr_national`。价格统计剔除 `notFullMarketPrice`，新房价按 13.5% VAT 还原（新房判断同时匹配英文 "New" 与爱尔兰语 "Nua"）。
+- `POST /api/ppr/refresh`：应用内 PPR 刷新。服务端经 `PprRefreshService` 调用 `python3 scripts/import_ppr.py --download --json`，从 propertypriceregister.ie 下载最近 3 个月的全国月度 CSV：整月替换 `ppr_national`（处理 44 天申报回补与 PSRA 价格修订），并对配置郡（Westmeath/Roscommon）走街道匹配更新 `ppr` 表。需要本机有 `python3`。
+- `GET /api/lookup/counties`：`ppr_national` 中去重后的郡列表（行情页范围下拉用）。
+- `GET /api/market?area=`：按 Eircode 区域读取缓存的 CSO 行情快照（默认 `N37`；`-` 为全爱尔兰汇总），返回该区域的中位价四条序列（全部/首购/新房/二手）、区域列表和估价用的 Midland RPPI 指数。未缓存时 `updatedAt` 为 `null`。
+- `POST /api/market?area=`：从 CSO PxStat 拉取 HPM09（全部 20 个 RPPI 区域）与 HPM08（全部 140 个 Eircode 区域 × 4 条中位价序列），整体替换 `cso_series` 表（约 10.9 万行）。仅由用户在行情页手动触发；缓存后离线可切换任意区域。
 - `GET /api/lookup/streets?q=`：街道自动补全，仅返回 `{selectKey,name,region}`。
+- `GET /api/lookup/street-match?address=`：在街道名中找出现于地址文本的最长匹配，返回 `{selectKey|null}`（抓取后自动挂街道用）。
 - `GET /api/lookup/regions`：去重后的 region 列表。
 - `GET /api/lookup/street-grades`：街道评级枚举 `["S","A","B","C","Watch"]`。
 - `GET /api/last-backup`：读取上次备份时间 `{ lastBackupAt }`。
 - `GET /api/backup`：导出完整 JSON。
 - `POST /api/backup`：按 `merge` 或 `replace` 导入完整 JSON。
 
-分页/排序/搜索约定：`pageSize` 默认 20、上限 100（streets 沿用旧默认 10、上限 50）；`order` 取 `asc`/`desc`，默认 `desc`；带 `search` 时用与 `q=` 相同的模糊评分，再在结果内分页。无参数的数组响应保持向后兼容：当前 UI 经 TanStack Query 懒加载这些完整数组用于客户端评估；带参数的分页信封供后续按需查询使用。
+分页/排序/搜索约定：`pageSize` 默认 20、上限 100（streets 沿用旧默认 10、上限 50）；`order` 取 `asc`/`desc`，默认 `desc`；带 `search` 时用与 `q=` 相同的模糊评分，再在结果内分页。无参数的完整数组响应仅保留向后兼容；UI 已改为按需加载：街道/PPR 用 `keys=`/`streetKeys=` 批量取需要的行，数据页的总数用 `page=1&pageSize=1` 信封的 `total` 字段。
 
 ## 8. 数据管理
 

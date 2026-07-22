@@ -1,7 +1,7 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Archive,
@@ -10,10 +10,12 @@ import {
   Home,
   MapPinned,
   Plus,
+  RefreshCw,
   Save,
   Settings,
   Star,
   Trash2,
+  TrendingUp,
   Upload
 } from "lucide-react";
 import { downloadJson, exportBackup, importBackup } from "@/lib/backup";
@@ -24,19 +26,24 @@ import type {
   BuyerSetting,
   GeneralParams,
   Listing,
+  ListingEvaluation,
+  MarketSnapshot,
   PprComparable,
+  PprStatsResult,
   RedFlag,
   StreetProfile
 } from "@/lib/types";
 import { activeScenario, calculateBudget, evaluateListing, normalizedWeights } from "@/lib/valuation";
 
-type Tab = "dashboard" | "streets" | "listing" | "flags" | "watchlist" | "settings" | "data";
+type Tab = "dashboard" | "streets" | "market" | "listing" | "flags" | "watchlist" | "settings" | "data";
 type StreetListResult = {
   items: StreetProfile[];
   total: number;
   page: number;
   pageSize: number;
 };
+type StreetLookupItem = { selectKey: string; name: string; region: string };
+type EvaluatedListing = { listing: Listing; street?: StreetProfile; evaluation: ListingEvaluation | null };
 
 const I18nContext = createContext<Messages>(messages.en);
 function useT(): Messages {
@@ -48,12 +55,18 @@ const percent = new Intl.NumberFormat("en-IE", { style: "percent", maximumFracti
 const tabs: Array<{ key: Tab; icon: React.ReactNode }> = [
   { key: "dashboard", icon: <Home size={18} /> },
   { key: "streets", icon: <MapPinned size={18} /> },
+  { key: "market", icon: <TrendingUp size={18} /> },
   { key: "listing", icon: <Calculator size={18} /> },
   { key: "flags", icon: <AlertTriangle size={18} /> },
   { key: "watchlist", icon: <Star size={18} /> },
   { key: "settings", icon: <Settings size={18} /> },
   { key: "data", icon: <Archive size={18} /> }
 ];
+
+// Chart series colors validated (CVD + contrast) against the paper surface.
+const chartBlue = "#2a78d6";
+const chartOrange = "#eb6834";
+const chartMoney = (value: number) => `€${Math.round(value / 1000)}k`;
 
 const optionSets = {
   bedrooms: ["unknown", "2", "3", "4", "5"],
@@ -109,16 +122,44 @@ export default function Page() {
   // refetch independently; replaces the removed aggregate /api/state call.
   const settingQuery = useQuery({ queryKey: ["settings"], queryFn: () => apiJson<BuyerSetting>("/api/settings") });
   const paramsQuery = useQuery({ queryKey: ["params"], queryFn: () => apiJson<GeneralParams>("/api/params") });
-  const streetsQuery = useQuery({ queryKey: ["streets"], queryFn: () => apiJson<StreetProfile[]>("/api/streets") });
-  const pprQuery = useQuery({ queryKey: ["ppr"], queryFn: () => apiJson<PprComparable[]>("/api/ppr") });
   const listingsQuery = useQuery({ queryKey: ["listings"], queryFn: () => apiJson<Listing[]>("/api/listings") });
   const lastBackupQuery = useQuery({ queryKey: ["lastBackup"], queryFn: () => apiJson<{ lastBackupAt: string }>("/api/last-backup") });
 
   const setting = settingQuery.data ?? null;
   const params = paramsQuery.data ?? null;
+  const listings = useMemo(() => listingsQuery.data ?? [], [listingsQuery.data]);
+
+  // Streets and PPR are only fetched for the street keys actually in use
+  // (saved listings + current draft); the tables hold thousands of imported
+  // rows and must never be shipped to the browser wholesale.
+  const neededStreetKeys = useMemo(() => {
+    const keys = new Set(listings.map((item) => item.streetKey));
+    if (draft?.streetKey) keys.add(draft.streetKey);
+    keys.delete("");
+    return Array.from(keys).sort();
+  }, [listings, draft?.streetKey]);
+  // Repeated query params so keys containing commas survive the round trip.
+  const streetKeysParam = neededStreetKeys.join(",");
+  const streetsQuery = useQuery({
+    queryKey: ["streets", streetKeysParam],
+    enabled: neededStreetKeys.length > 0,
+    placeholderData: keepPreviousData,
+    queryFn: () => apiJson<StreetProfile[]>(`/api/streets?${neededStreetKeys.map((key) => `keys=${encodeURIComponent(key)}`).join("&")}`)
+  });
+  const pprQuery = useQuery({
+    queryKey: ["ppr", streetKeysParam],
+    enabled: neededStreetKeys.length > 0,
+    placeholderData: keepPreviousData,
+    queryFn: () => apiJson<PprComparable[]>(`/api/ppr?${neededStreetKeys.map((key) => `streetKeys=${encodeURIComponent(key)}`).join("&")}`)
+  });
   const streets = streetsQuery.data ?? [];
   const ppr = pprQuery.data ?? [];
-  const listings = listingsQuery.data ?? [];
+  // Only a SUCCESSFUL, non-placeholder streets response that lacks a key
+  // proves the street profile is really gone; anything earlier is loading.
+  const streetsReady = neededStreetKeys.length === 0 || (streetsQuery.isSuccess && !streetsQuery.isPlaceholderData);
+  // Cached CSO extract; the RPPI series indexes old PPR comparables to today.
+  const marketQuery = useQuery({ queryKey: ["market"], queryFn: () => apiJson<MarketSnapshot>("/api/market") });
+  const priceIndex = marketQuery.data?.rppiMidlandHouses ?? null;
   const lastBackupAt = lastBackupQuery.data?.lastBackupAt ?? "";
   const setSetting = (next: BuyerSetting) => queryClient.setQueryData(["settings"], next);
   const setParams = (next: GeneralParams) => queryClient.setQueryData(["params"], next);
@@ -204,14 +245,14 @@ export default function Page() {
 
   const scenario = activeScenario(setting);
   const dashboardBudget = calculateBudget(scenario, scenario.aipLoan);
-  const evaluations = listings
-    .map((item) => {
-      const street = streets.find((candidate) => candidate.selectKey === item.streetKey) ?? streets[0];
-      return { listing: item, street, evaluation: evaluateListing(item, street, setting, params, ppr, lang) };
-    })
-    .filter((item) => item.street);
-  const draftStreet = streets.find((item) => item.selectKey === draft.streetKey) ?? streets[0];
-  const draftEvaluation = draftStreet ? evaluateListing(draft, draftStreet, setting, params, ppr, lang) : null;
+  // No fallback street: a listing whose street profile is missing is surfaced
+  // as "not evaluable" instead of being silently valued against another street.
+  const evaluations: EvaluatedListing[] = listings.map((item) => {
+    const street = streets.find((candidate) => candidate.selectKey === item.streetKey);
+    return { listing: item, street, evaluation: street ? evaluateListing(item, street, setting, params, ppr, lang, priceIndex) : null };
+  });
+  const draftStreet = streets.find((item) => item.selectKey === draft.streetKey);
+  const draftEvaluation = draftStreet ? evaluateListing(draft, draftStreet, setting, params, ppr, lang, priceIndex) : null;
 
   return (
     <I18nContext.Provider value={t}>
@@ -230,7 +271,7 @@ export default function Page() {
         </div>
       </header>
 
-      <nav className="grid grid-cols-4 gap-2 rounded-lg bg-paper/95 p-2 shadow-sm sm:grid-cols-7">
+      <nav className="grid grid-cols-4 gap-2 rounded-lg bg-paper/95 p-2 shadow-sm sm:grid-cols-8">
         {tabs.map((item) => (
           <button
             key={item.key}
@@ -243,6 +284,13 @@ export default function Page() {
           </button>
         ))}
       </nav>
+
+      {loadError && (
+        <div className="rounded-md bg-clay/15 p-3 text-sm text-clay">
+          {loadError}
+          <button className="btn ml-3" onClick={() => void refresh()}>{t.retry}</button>
+        </div>
+      )}
 
       {tab === "dashboard" && (
         <Dashboard
@@ -267,11 +315,13 @@ export default function Page() {
           }}
         />
       )}
-      {tab === "listing" && draftEvaluation && (
+      {tab === "market" && <MarketPanel setting={setting} />}
+      {tab === "listing" && (
         <ListingEditor
           draft={draft}
           setDraft={setDraft}
-          streets={streets}
+          street={draftStreet}
+          streetsReady={streetsReady}
           ppr={ppr}
           evaluation={draftEvaluation}
           onSave={persistListing}
@@ -280,7 +330,7 @@ export default function Page() {
         />
       )}
       {tab === "flags" && <Flags evaluations={evaluations} onStatusChange={persistListing} />}
-      {tab === "watchlist" && <Watchlist evaluations={evaluations} onEdit={(listing) => { setDraft(listing); setTab("listing"); }} />}
+      {tab === "watchlist" && <Watchlist evaluations={evaluations} streetsReady={streetsReady} onEdit={(listing) => { setDraft(listing); setTab("listing"); }} />}
       {tab === "settings" && (
         <SettingsPanel
           setting={setting}
@@ -298,8 +348,6 @@ export default function Page() {
       {tab === "data" && (
         <DataPanel
           listings={listings}
-          streets={streets}
-          ppr={ppr}
           lastBackupAt={lastBackupAt}
           onRefresh={refresh}
           onSaveStreet={persistStreet}
@@ -322,7 +370,7 @@ function Dashboard({
 }: {
   setting: BuyerSetting;
   budget: ReturnType<typeof calculateBudget>;
-  listings: Array<{ listing: Listing; evaluation: ReturnType<typeof evaluateListing> }>;
+  listings: EvaluatedListing[];
   lastBackupAt: string;
   onNew: () => void;
 }) {
@@ -338,7 +386,9 @@ function Dashboard({
   const probePriceValue = Number(probePrice || 0);
   const probeLoan = Math.min(scenario.aipLoan, probePriceValue * scenario.maxLtv);
   const probeDeposit = Math.max(0, probePriceValue - probeLoan);
-  const openFlags = listings.flatMap((item) => item.evaluation.flags.filter((flag) => item.listing.flagStatus[flag.id] !== "accepted"));
+  const openFlags = listings.flatMap((item) =>
+    item.evaluation ? item.evaluation.flags.filter((flag) => item.listing.flagStatus[flag.id] !== "accepted") : []
+  );
   return (
     <section className="grid gap-4 lg:grid-cols-[1.3fr_0.7fr]">
       <div className="panel">
@@ -505,7 +555,7 @@ function Streets({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-lg font-bold">{street.name}</h3>
-                <p className="text-sm text-ink/65">{street.region} · {street.streetGrade} · {street.commuteMinutes} {s.minutes}</p>
+                <p className="text-sm text-ink/65">{street.region} · {street.streetGrade}{street.commuteMinutes > 0 ? ` · ${street.commuteMinutes} ${s.minutes}` : ""}</p>
               </div>
               <button className="btn" onClick={(event) => { event.stopPropagation(); onPick(street.selectKey); }}>{s.useForViewing}</button>
             </div>
@@ -592,7 +642,8 @@ function Streets({
 function ListingEditor({
   draft,
   setDraft,
-  streets,
+  street,
+  streetsReady,
   ppr,
   evaluation,
   onSave,
@@ -601,9 +652,10 @@ function ListingEditor({
 }: {
   draft: Listing;
   setDraft: (listing: Listing) => void;
-  streets: StreetProfile[];
+  street?: StreetProfile;
+  streetsReady: boolean;
   ppr: PprComparable[];
-  evaluation: ReturnType<typeof evaluateListing>;
+  evaluation: ListingEvaluation | null;
   onSave: (listing: Listing) => void;
   onDelete: (id: string) => void;
   onFresh: () => void;
@@ -618,6 +670,30 @@ function ListingEditor({
   const [scrapeError, setScrapeError] = useState("");
   const [showPaste, setShowPaste] = useState(false);
   const [pastedHtml, setPastedHtml] = useState("");
+  const [streetQuery, setStreetQuery] = useState("");
+  const [streetMatches, setStreetMatches] = useState<StreetLookupItem[]>([]);
+  // Drop any half-typed street search when the draft is swapped out
+  // (New record / Delete / opening another listing).
+  useEffect(() => {
+    setStreetQuery("");
+    setStreetMatches([]);
+  }, [draft.id]);
+  // Ignore out-of-order autocomplete responses.
+  const streetRequestId = useRef(0);
+  async function searchStreetOptions(query: string) {
+    setStreetQuery(query);
+    const requestId = ++streetRequestId.current;
+    if (query.trim().length < 2) {
+      setStreetMatches([]);
+      return;
+    }
+    try {
+      const results = await apiJson<StreetLookupItem[]>(`/api/lookup/streets?q=${encodeURIComponent(query)}&limit=10`);
+      if (requestId === streetRequestId.current) setStreetMatches(results);
+    } catch {
+      if (requestId === streetRequestId.current) setStreetMatches([]);
+    }
+  }
   const runScrape = async (payload: { url?: string; html?: string }) => {
     setScraping(true);
     setScrapeError("");
@@ -626,8 +702,21 @@ function ListingEditor({
         method: "POST",
         body: JSON.stringify(payload)
       });
-      const streetKey = patch.address ? matchStreetKey(patch.address, streets) : undefined;
+      let streetKey: string | undefined;
+      if (patch.address) {
+        try {
+          const match = await apiJson<{ selectKey: string | null }>(`/api/lookup/street-match?address=${encodeURIComponent(patch.address)}`);
+          streetKey = match.selectKey ?? undefined;
+        } catch {
+          streetKey = undefined;
+        }
+      }
       update(streetKey ? { ...patch, streetKey } : patch);
+      if (streetKey) {
+        streetRequestId.current += 1;
+        setStreetQuery("");
+        setStreetMatches([]);
+      }
       return true;
     } catch {
       setScrapeError(l.scrapeError);
@@ -693,7 +782,20 @@ function ListingEditor({
               </div>
             )}
           </div>
-          <Select label={l.street} value={draft.streetKey} options={streets.map((street) => street.selectKey)} labels={Object.fromEntries(streets.map((street) => [street.selectKey, street.name]))} onChange={(streetKey) => update({ streetKey })} />
+          <SearchPicker
+            label={l.street}
+            value={streetQuery}
+            placeholder={street?.name ?? (draft.streetKey || l.streetSearchPlaceholder)}
+            onChange={(value) => void searchStreetOptions(value)}
+            results={streetMatches}
+            render={(item) => `${item.name || item.selectKey} · ${item.region}`}
+            onPick={(item) => {
+              update({ streetKey: item.selectKey });
+              streetRequestId.current += 1;
+              setStreetQuery("");
+              setStreetMatches([]);
+            }}
+          />
           <TextField label={l.date} type="date" value={draft.visitDate} onChange={(visitDate) => update({ visitDate })} />
           <NumberField label={l.price} value={String(draft.listingPrice || "")} onChange={(value) => update({ listingPrice: Number(value || 0) })} />
           <Select label={l.bedrooms} value={String(draft.bedrooms)} options={optionSets.bedrooms} onChange={(value) => update({ bedrooms: value === "unknown" ? "unknown" : Number(value) as Listing["bedrooms"] })} />
@@ -737,23 +839,532 @@ function ListingEditor({
         </label>
       </form>
       <aside className="grid gap-4">
-        <EvaluationCard evaluation={evaluation} />
-        <div className="panel">
-          <h3 className="text-lg font-bold">{l.pprCompare}</h3>
-          {streetPpr.length < 3 && <p className="mt-2 rounded-md bg-clay/15 p-2 text-sm text-clay">{l.pprInsufficient}</p>}
-          {streetPpr.length > 10 && <p className="mt-2 text-sm text-ink/60">{l.pprShowingRecent(streetPpr.length)}</p>}
-          <div className="mt-3 grid gap-2">
-            {visibleStreetPpr.map((item) => (
-              <div key={item.id} className="rounded-md border border-ink/10 bg-white p-3 text-sm">
-                <div className="font-semibold">{item.address}</div>
-                <div className="text-ink/65">{item.date} · {money.format(item.price)} · {item.bedrooms} {l.beds}</div>
-              </div>
-            ))}
+        {evaluation ? (
+          <EvaluationCard evaluation={evaluation} />
+        ) : (
+          <div className="panel text-sm text-ink/70">
+            {draft.streetKey ? (streetsReady ? l.streetMissing : l.streetNotLoaded) : l.noStreetSelected}
           </div>
-        </div>
+        )}
+        {draft.streetKey && (
+          <div className="panel">
+            <h3 className="text-lg font-bold">{l.pprCompare}</h3>
+            {streetPpr.length < 3 && <p className="mt-2 rounded-md bg-clay/15 p-2 text-sm text-clay">{l.pprInsufficient}</p>}
+            {streetPpr.length > 10 && <p className="mt-2 text-sm text-ink/60">{l.pprShowingRecent(streetPpr.length)}</p>}
+            <div className="mt-3 grid gap-2">
+              {visibleStreetPpr.map((item) => (
+                <div key={item.id} className="rounded-md border border-ink/10 bg-white p-3 text-sm">
+                  <div className="font-semibold">{item.address}</div>
+                  <div className="text-ink/65">{item.date} · {money.format(item.price)} · {item.bedrooms} {l.beds}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </aside>
     </section>
   );
+}
+
+type PprListResult = { items: PprComparable[]; total: number; page: number; pageSize: number };
+
+function MarketPanel({ setting }: { setting: BuyerSetting }) {
+  const t = useT();
+  const m = t.market;
+  const queryClient = useQueryClient();
+  const scenario = activeScenario(setting);
+  const budget = calculateBudget(scenario, 0);
+  const [csoArea, setCsoArea] = useState("N37");
+  const marketQuery = useQuery({
+    queryKey: ["market", csoArea],
+    placeholderData: keepPreviousData,
+    queryFn: () => apiJson<MarketSnapshot>(`/api/market?area=${encodeURIComponent(csoArea)}`)
+  });
+  const market = marketQuery.data ?? null;
+  const hasCso = Boolean(market?.updatedAt);
+  const [scope, setScope] = useState("athlone");
+  const statsQuery = useQuery({
+    queryKey: ["ppr-stats", scope],
+    placeholderData: keepPreviousData,
+    queryFn: () => apiJson<PprStatsResult>(`/api/ppr/stats?scope=${encodeURIComponent(scope)}`)
+  });
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState("");
+  async function refreshCso() {
+    setRefreshing(true);
+    setRefreshError("");
+    try {
+      const data = await apiJson<MarketSnapshot>(`/api/market?area=${encodeURIComponent(csoArea)}`, { method: "POST" });
+      queryClient.setQueryData(["market", csoArea], data);
+      await queryClient.invalidateQueries({ queryKey: ["market"] });
+    } catch {
+      setRefreshError(m.refreshFailed);
+    } finally {
+      setRefreshing(false);
+    }
+  }
+  const countiesQuery = useQuery({ queryKey: ["counties"], queryFn: () => apiJson<string[]>("/api/lookup/counties") });
+  const counties = countiesQuery.data ?? [];
+  const scopeOptions = ["athlone", "national", ...counties.map((county) => `county:${county}`)];
+  const scopeLabels: Record<string, string> = {
+    athlone: m.scopeAthlone,
+    national: m.scopeNational,
+    ...Object.fromEntries(counties.map((county) => [`county:${county}`, county]))
+  };
+  const [refreshingPpr, setRefreshingPpr] = useState(false);
+  const [pprRefreshMessage, setPprRefreshMessage] = useState("");
+  const [pprRefreshError, setPprRefreshError] = useState("");
+  async function refreshPpr() {
+    setRefreshingPpr(true);
+    setPprRefreshMessage("");
+    setPprRefreshError("");
+    try {
+      const summary = await apiJson<{ months: string[]; nationalRows: number }>("/api/ppr/refresh", { method: "POST" });
+      setPprRefreshMessage(m.pprRefreshDone(summary.nationalRows, summary.months.join(", ")));
+      await queryClient.invalidateQueries();
+    } catch {
+      setPprRefreshError(m.pprRefreshFailed);
+    } finally {
+      setRefreshingPpr(false);
+    }
+  }
+
+  const medianSeries = market?.median ?? [];
+  const lastMedian = lastPointOf(medianSeries);
+  const lastFtb = lastPointOf(market?.medianFtb ?? []);
+  const yearAgo = lastMedian ? medianSeries.find((point) => point.month === shiftMonthYears(lastMedian.month, -1)) : undefined;
+  const yoy = lastMedian?.value && yearAgo?.value ? lastMedian.value / yearAgo.value - 1 : null;
+  const budgetGap = lastMedian?.value ? budget.absoluteLimit - lastMedian.value : null;
+
+  const years = (statsQuery.data?.years ?? []).filter((item) => item.count > 0);
+  const lastYearLabel = years.length > 0 ? years[years.length - 1].year : "";
+  const yearLabels = years.map((item) => (item.year === lastYearLabel && item.year === (statsQuery.data?.latestDate ?? "").slice(0, 4) ? `${item.year}*` : item.year));
+
+  // PPR browser (paged, debounced search)
+  const [browsePage, setBrowsePage] = useState(1);
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setBrowsePage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+  const browseQuery = useQuery({
+    queryKey: ["ppr-browse", browsePage, search],
+    placeholderData: keepPreviousData,
+    queryFn: () => apiJson<PprListResult>(`/api/ppr?page=${browsePage}&pageSize=20${search ? `&search=${encodeURIComponent(search)}` : ""}`)
+  });
+  const browse = browseQuery.data;
+  const browsePages = browse ? Math.max(1, Math.ceil(browse.total / browse.pageSize)) : 1;
+
+  return (
+    <section className="grid gap-4">
+      <div className="panel">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold">{m.csoTitle}</h2>
+            <p className="mt-1 text-sm text-ink/65">{m.csoNote}</p>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            {hasCso && market && (
+              <Select
+                label={m.csoAreaLabel}
+                value={market.area}
+                options={market.areas.map((option) => option.code)}
+                labels={Object.fromEntries(market.areas.map((option) => [option.code, option.label]))}
+                onChange={setCsoArea}
+              />
+            )}
+            <div className="text-right">
+              <button className="btn" onClick={() => void refreshCso()} disabled={refreshing}>
+                <RefreshCw size={16} /> {refreshing ? m.refreshing : m.refresh}
+              </button>
+              {market?.updatedAt && <p className="mt-1 text-xs text-ink/55">{m.updatedAt(new Date(market.updatedAt).toLocaleString())}</p>}
+              {refreshError && <p className="mt-1 text-sm text-clay">{refreshError}</p>}
+            </div>
+          </div>
+        </div>
+        {!hasCso && <p className="mt-4 rounded-md bg-moss/10 p-3 text-sm text-ink/75">{m.csoEmpty}</p>}
+        {hasCso && market && (
+          <>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <Metric label={m.latestMedian} value={lastMedian?.value ? `${money.format(lastMedian.value)} (${lastMedian.month})` : "n/a"} />
+              <Metric label={m.yoy} value={yoy === null ? "n/a" : `${yoy >= 0 ? "+" : ""}${(yoy * 100).toFixed(1)}%`} />
+              <Metric label={m.ftbMedian} value={lastFtb?.value ? money.format(lastFtb.value) : "n/a"} />
+              <Metric label={m.budgetGap} value={budgetGap === null ? "n/a" : `${budgetGap >= 0 ? "+" : ""}${money.format(budgetGap)}`} />
+            </div>
+            <div className="mt-4">
+              <TrendChart
+                xLabels={medianSeries.map((point) => point.month)}
+                series={[
+                  { label: m.seriesAll, color: chartBlue, values: medianSeries.map((point) => point.value) },
+                  { label: m.seriesFtb, color: chartOrange, values: (market.medianFtb ?? []).map((point) => point.value) }
+                ]}
+                refLines={[
+                  { y: budget.absoluteLimit, label: m.refAbsolute },
+                  { y: budget.comfortablePrice, label: m.refComfortable }
+                ]}
+                xTickEvery={24}
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="panel">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold">{m.pprTitle}</h2>
+            {pprRefreshMessage && <p className="mt-1 text-sm text-moss">{pprRefreshMessage}</p>}
+            {pprRefreshError && <p className="mt-1 text-sm text-clay">{pprRefreshError}</p>}
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <Select label={m.scopeLabel} value={scope} options={scopeOptions} labels={scopeLabels} onChange={setScope} />
+            <button className="btn" onClick={() => void refreshPpr()} disabled={refreshingPpr}>
+              <RefreshCw size={16} /> {refreshingPpr ? m.refreshingPpr : m.refreshPpr}
+            </button>
+          </div>
+        </div>
+        {years.length > 0 && (
+          <div className="mt-4 grid gap-6 lg:grid-cols-2">
+            <div>
+              <h3 className="text-sm font-bold text-ink/75">{m.medianChart}</h3>
+              <TrendChart
+                xLabels={yearLabels}
+                series={[{ label: m.medianChart, color: chartBlue, values: years.map((item) => item.median) }]}
+                band={{ lower: years.map((item) => item.p25), upper: years.map((item) => item.p75) }}
+                xTickEvery={2}
+              />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-ink/75">{m.volumeChart}</h3>
+              <StackedBarChart
+                xLabels={yearLabels}
+                segments={[
+                  { label: m.seriesSecondHand, color: chartBlue, values: years.map((item) => item.secondHandCount) },
+                  { label: m.seriesNew, color: chartOrange, values: years.map((item) => item.newCount) }
+                ]}
+              />
+            </div>
+          </div>
+        )}
+        <p className="mt-3 text-xs text-ink/60">
+          {m.dataNote} {m.partialYearMark}
+          {statsQuery.data?.latestDate ? ` · ${m.latestSale(statsQuery.data.latestDate)}` : ""}
+        </p>
+      </div>
+
+      <div className="panel">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-xl font-bold">{m.browserTitle}</h2>
+          <input
+            className="input max-w-xs"
+            value={searchInput}
+            placeholder={m.searchPlaceholder}
+            onChange={(event) => setSearchInput(event.target.value)}
+          />
+        </div>
+        <div className="mt-3 grid gap-2">
+          {(browse?.items ?? []).map((item) => (
+            <div key={item.id} className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-ink/10 bg-white p-2 text-sm">
+              <span className="min-w-0 flex-1 truncate font-semibold">{item.address}</span>
+              <span className="text-ink/65">{item.date}</span>
+              <span className="font-bold">{money.format(item.price)}</span>
+            </div>
+          ))}
+          {browse && browse.items.length === 0 && <p className="text-sm text-ink/70">{m.empty}</p>}
+        </div>
+        {browse && browse.total > 0 && (
+          <div className="mt-3 flex items-center justify-between text-sm text-ink/70">
+            <span>{m.showing((browse.page - 1) * browse.pageSize + 1, Math.min(browse.total, browse.page * browse.pageSize), browse.total)}</span>
+            <div className="flex items-center gap-2">
+              <button className="btn" disabled={browse.page <= 1} onClick={() => setBrowsePage((current) => Math.max(1, current - 1))}>{m.prev}</button>
+              <span className="min-w-16 text-center">{browse.page} / {browsePages}</span>
+              <button className="btn" disabled={browse.page >= browsePages} onClick={() => setBrowsePage((current) => current + 1)}>{m.next}</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function lastPointOf(series: Array<{ month: string; value: number | null }>): { month: string; value: number } | undefined {
+  for (let i = series.length - 1; i >= 0; i -= 1) {
+    const point = series[i];
+    if (typeof point.value === "number") return { month: point.month, value: point.value };
+  }
+  return undefined;
+}
+
+// "2026-05" + (-1) year -> "2025-05"
+function shiftMonthYears(month: string, deltaYears: number): string {
+  return `${Number(month.slice(0, 4)) + deltaYears}${month.slice(4)}`;
+}
+
+type TrendSeries = { label: string; color: string; values: Array<number | null> };
+
+function TrendChart({
+  xLabels,
+  series,
+  band,
+  refLines = [],
+  height = 240,
+  xTickEvery = 1,
+  yFormat = chartMoney
+}: {
+  xLabels: string[];
+  series: TrendSeries[];
+  band?: { lower: Array<number | null>; upper: Array<number | null> };
+  refLines?: Array<{ y: number; label: string }>;
+  height?: number;
+  xTickEvery?: number;
+  yFormat?: (value: number) => string;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const width = 720;
+  const pad = { top: 14, right: 16, bottom: 26, left: 54 };
+  const innerWidth = width - pad.left - pad.right;
+  const innerHeight = height - pad.top - pad.bottom;
+  const numeric = [
+    ...series.flatMap((line) => line.values.filter((value): value is number => value !== null)),
+    ...(band ? [...band.lower, ...band.upper].filter((value): value is number => value !== null) : []),
+    ...refLines.map((line) => line.y)
+  ];
+  if (numeric.length === 0 || xLabels.length === 0) return null;
+  const yMin = Math.min(...numeric) * 0.97;
+  const yMax = Math.max(...numeric) * 1.03 || 1;
+  const xAt = (index: number) => pad.left + (xLabels.length === 1 ? innerWidth / 2 : (index / (xLabels.length - 1)) * innerWidth);
+  const yAt = (value: number) => pad.top + innerHeight - ((value - yMin) / (yMax - yMin || 1)) * innerHeight;
+  const linePath = (values: Array<number | null>) => {
+    let path = "";
+    let previousWasNull = true;
+    values.forEach((value, index) => {
+      if (value === null) {
+        previousWasNull = true;
+        return;
+      }
+      path += `${previousWasNull ? "M" : "L"}${xAt(index).toFixed(1)},${yAt(value).toFixed(1)}`;
+      previousWasNull = false;
+    });
+    return path;
+  };
+  const bandPoints = band
+    ? xLabels
+        .map((_, index) => ({ index, lower: band.lower[index], upper: band.upper[index] }))
+        .filter((point): point is { index: number; lower: number; upper: number } => point.lower !== null && point.upper !== null)
+    : [];
+  const bandPath = bandPoints.length > 1
+    ? `M${bandPoints.map((point) => `${xAt(point.index).toFixed(1)},${yAt(point.upper).toFixed(1)}`).join("L")}L${[...bandPoints].reverse().map((point) => `${xAt(point.index).toFixed(1)},${yAt(point.lower).toFixed(1)}`).join("L")}Z`
+    : "";
+  const yTicks = [0, 1, 2, 3].map((step) => yMin + ((yMax - yMin) * step) / 3);
+  const lastLabeled = lastIndexWithValue(series[0].values);
+
+  function handlePointer(event: React.PointerEvent<SVGSVGElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const relativeX = ((event.clientX - rect.left) / rect.width) * width;
+    const fraction = (relativeX - pad.left) / innerWidth;
+    const index = Math.round(fraction * (xLabels.length - 1));
+    setHover(Math.min(xLabels.length - 1, Math.max(0, index)));
+  }
+
+  return (
+    <div className="relative">
+      {series.length > 1 && (
+        <div className="mb-1 flex flex-wrap gap-4 text-xs text-ink/75">
+          {series.map((line) => (
+            <span key={line.label} className="inline-flex items-center gap-1.5">
+              <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: line.color }} /> {line.label}
+            </span>
+          ))}
+        </div>
+      )}
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full" onPointerMove={handlePointer} onPointerLeave={() => setHover(null)}>
+        {yTicks.map((tick) => (
+          <g key={tick}>
+            <line x1={pad.left} x2={width - pad.right} y1={yAt(tick)} y2={yAt(tick)} stroke="#18211f" strokeOpacity={0.08} />
+            <text x={pad.left - 6} y={yAt(tick) + 4} textAnchor="end" fontSize={11} fill="#18211f" fillOpacity={0.55}>{yFormat(tick)}</text>
+          </g>
+        ))}
+        {xLabels.map((label, index) =>
+          index % xTickEvery === 0 ? (
+            <text key={label + index} x={xAt(index)} y={height - 8} textAnchor="middle" fontSize={11} fill="#18211f" fillOpacity={0.55}>
+              {label}
+            </text>
+          ) : null
+        )}
+        {bandPath && <path d={bandPath} fill={chartBlue} fillOpacity={0.12} />}
+        {refLines.map((line) => (
+          <g key={line.label}>
+            <line x1={pad.left} x2={width - pad.right} y1={yAt(line.y)} y2={yAt(line.y)} stroke="#18211f" strokeOpacity={0.45} strokeDasharray="5 4" strokeWidth={1.5} />
+            <text x={width - pad.right} y={yAt(line.y) - 5} textAnchor="end" fontSize={11} fill="#18211f" fillOpacity={0.7}>
+              {line.label} {yFormat(line.y)}
+            </text>
+          </g>
+        ))}
+        {series.map((line) => (
+          <path key={line.label} d={linePath(line.values)} fill="none" stroke={line.color} strokeWidth={2} strokeLinejoin="round" />
+        ))}
+        {lastLabeled !== null && series[0].values[lastLabeled] !== null && (
+          <text
+            x={Math.min(xAt(lastLabeled), width - pad.right - 4)}
+            y={yAt(series[0].values[lastLabeled] as number) - 8}
+            textAnchor="end"
+            fontSize={11}
+            fontWeight={700}
+            fill="#18211f"
+            fillOpacity={0.8}
+          >
+            {yFormat(series[0].values[lastLabeled] as number)}
+          </text>
+        )}
+        {hover !== null && (
+          <g>
+            <line x1={xAt(hover)} x2={xAt(hover)} y1={pad.top} y2={height - pad.bottom} stroke="#18211f" strokeOpacity={0.3} />
+            {series.map((line) =>
+              line.values[hover] !== null ? (
+                <circle key={line.label} cx={xAt(hover)} cy={yAt(line.values[hover] as number)} r={4} fill={line.color} stroke="#fffaf2" strokeWidth={2} />
+              ) : null
+            )}
+          </g>
+        )}
+      </svg>
+      {hover !== null && (
+        <div
+          className="pointer-events-none absolute top-2 z-10 rounded-md border border-ink/15 bg-white px-2.5 py-1.5 text-xs shadow-sm"
+          style={{ left: `${(xAt(hover) / width) * 100}%`, transform: xAt(hover) > width / 2 ? "translateX(-105%)" : "translateX(8px)" }}
+        >
+          <div className="font-bold">{xLabels[hover]}</div>
+          {series.map((line) => (
+            <div key={line.label} className="mt-0.5 flex items-center gap-1.5 text-ink/80">
+              <span className="inline-block h-2 w-2 rounded-sm" style={{ background: line.color }} />
+              {line.label}: {line.values[hover] === null ? "n/a" : yFormat(line.values[hover] as number)}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function lastIndexWithValue(values: Array<number | null>): number | null {
+  for (let i = values.length - 1; i >= 0; i -= 1) {
+    if (values[i] !== null) return i;
+  }
+  return null;
+}
+
+function StackedBarChart({
+  xLabels,
+  segments,
+  height = 240,
+  xTickEvery = 2
+}: {
+  xLabels: string[];
+  segments: Array<{ label: string; color: string; values: number[] }>;
+  height?: number;
+  xTickEvery?: number;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const width = 720;
+  const pad = { top: 14, right: 16, bottom: 26, left: 44 };
+  const innerWidth = width - pad.left - pad.right;
+  const innerHeight = height - pad.top - pad.bottom;
+  if (xLabels.length === 0) return null;
+  const totals = xLabels.map((_, index) => segments.reduce((sum, segment) => sum + (segment.values[index] ?? 0), 0));
+  const yMax = Math.max(...totals, 1) * 1.05;
+  const slotWidth = innerWidth / xLabels.length;
+  const barWidth = Math.min(38, slotWidth * 0.62);
+  const yAt = (value: number) => pad.top + innerHeight - (value / yMax) * innerHeight;
+  const yTicks = [0, 1, 2, 3].map((step) => (yMax * step) / 3);
+
+  return (
+    <div className="relative">
+      <div className="mb-1 flex flex-wrap gap-4 text-xs text-ink/75">
+        {segments.map((segment) => (
+          <span key={segment.label} className="inline-flex items-center gap-1.5">
+            <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: segment.color }} /> {segment.label}
+          </span>
+        ))}
+      </div>
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full" onPointerLeave={() => setHover(null)}>
+        {yTicks.map((tick) => (
+          <g key={tick}>
+            <line x1={pad.left} x2={width - pad.right} y1={yAt(tick)} y2={yAt(tick)} stroke="#18211f" strokeOpacity={0.08} />
+            <text x={pad.left - 6} y={yAt(tick) + 4} textAnchor="end" fontSize={11} fill="#18211f" fillOpacity={0.55}>
+              {tick >= 10000 ? `${Math.round(tick / 1000)}k` : Math.round(tick)}
+            </text>
+          </g>
+        ))}
+        {xLabels.map((label, index) => {
+          const xCenter = pad.left + slotWidth * index + slotWidth / 2;
+          let stackTop = pad.top + innerHeight;
+          return (
+            <g key={label} onPointerEnter={() => setHover(index)}>
+              <rect x={pad.left + slotWidth * index} y={pad.top} width={slotWidth} height={innerHeight} fill="transparent" />
+              {segments.map((segment, segmentIndex) => {
+                const value = segment.values[index] ?? 0;
+                // Upper segments give up 2px at their bottom edge so a surface
+                // gap separates them from the segment below.
+                const segmentHeight = Math.max(0, (value / yMax) * innerHeight - (segmentIndex > 0 ? 2 : 0));
+                stackTop -= (value / yMax) * innerHeight;
+                const isTop = segmentIndex === segments.length - 1;
+                const yTop = stackTop;
+                return value > 0 ? (
+                  isTop ? (
+                    <path
+                      key={segment.label}
+                      d={roundedTopRect(xCenter - barWidth / 2, yTop, barWidth, Math.max(1, segmentHeight), 3)}
+                      fill={segment.color}
+                      opacity={hover === null || hover === index ? 1 : 0.55}
+                    />
+                  ) : (
+                    <rect
+                      key={segment.label}
+                      x={xCenter - barWidth / 2}
+                      y={yTop}
+                      width={barWidth}
+                      height={Math.max(1, segmentHeight)}
+                      fill={segment.color}
+                      opacity={hover === null || hover === index ? 1 : 0.55}
+                    />
+                  )
+                ) : null;
+              })}
+              {index % xTickEvery === 0 && (
+                <text x={xCenter} y={height - 8} textAnchor="middle" fontSize={11} fill="#18211f" fillOpacity={0.55}>{label}</text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+      {hover !== null && (
+        <div
+          className="pointer-events-none absolute top-2 z-10 rounded-md border border-ink/15 bg-white px-2.5 py-1.5 text-xs shadow-sm"
+          style={{
+            left: `${((pad.left + slotWidth * hover + slotWidth / 2) / width) * 100}%`,
+            transform: pad.left + slotWidth * hover > width / 2 ? "translateX(-105%)" : "translateX(8px)"
+          }}
+        >
+          <div className="font-bold">{xLabels[hover]}</div>
+          {segments.map((segment) => (
+            <div key={segment.label} className="mt-0.5 flex items-center gap-1.5 text-ink/80">
+              <span className="inline-block h-2 w-2 rounded-sm" style={{ background: segment.color }} />
+              {segment.label}: {segment.values[hover] ?? 0}
+            </div>
+          ))}
+          <div className="mt-0.5 text-ink/60">Σ {totals[hover]}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function roundedTopRect(x: number, y: number, barWidth: number, barHeight: number, radius: number): string {
+  const r = Math.min(radius, barWidth / 2, barHeight);
+  return `M${x},${y + barHeight}V${y + r}Q${x},${y} ${x + r},${y}H${x + barWidth - r}Q${x + barWidth},${y} ${x + barWidth},${y + r}V${y + barHeight}Z`;
 }
 
 function EvaluationCard({ evaluation }: { evaluation: ReturnType<typeof evaluateListing> }) {
@@ -776,7 +1387,11 @@ function EvaluationCard({ evaluation }: { evaluation: ReturnType<typeof evaluate
         <Metric label={e.modelFairPrice} value={money.format(evaluation.modelFairPrice)} />
         <Metric
           label={e.pprReferencePrice}
-          value={evaluation.pprReferencePrice === null ? "n/a" : `${money.format(evaluation.pprReferencePrice)} · n=${evaluation.pprUsedCount} · w=${evaluation.pprWeight.toFixed(1)}`}
+          value={
+            evaluation.pprReferencePrice === null
+              ? "n/a"
+              : `${money.format(evaluation.pprReferencePrice)} · n=${evaluation.pprUsedCount} · w=${evaluation.pprWeight.toFixed(1)}${evaluation.pprIndexed ? ` · ${e.pprIndexedTag}` : ""}`
+          }
         />
         <Metric label={e.propertyAdjustment} value={money.format(evaluation.propertyAdjustment)} />
         <Metric label={e.probePrice} value={money.format(evaluation.probePrice)} />
@@ -798,14 +1413,14 @@ function Flags({
   evaluations,
   onStatusChange
 }: {
-  evaluations: Array<{ listing: Listing; evaluation: ReturnType<typeof evaluateListing> }>;
+  evaluations: EvaluatedListing[];
   onStatusChange: (listing: Listing) => void;
 }) {
   const t = useT();
   const f = t.flags;
   const [severity, setSeverity] = useState("All");
   const rows = evaluations.flatMap(({ listing, evaluation }) =>
-    evaluation.flags.map((flagItem) => ({ listing, flag: flagItem }))
+    (evaluation?.flags ?? []).map((flagItem) => ({ listing, flag: flagItem }))
   ).filter((row) => severity === "All" || row.flag.severity === severity);
   return (
     <section className="grid gap-4">
@@ -839,17 +1454,20 @@ function Flags({
 
 function Watchlist({
   evaluations,
+  streetsReady,
   onEdit
 }: {
-  evaluations: Array<{ listing: Listing; street: StreetProfile; evaluation: ReturnType<typeof evaluateListing> }>;
+  evaluations: EvaluatedListing[];
+  streetsReady: boolean;
   onEdit: (listing: Listing) => void;
 }) {
   const t = useT();
   const w = t.watchlist;
   const gradeRank: Record<string, number> = { A: 0, B: 1, C: 2, D: 3 };
+  // Listings without an evaluation (missing street profile) sort last.
   const shortlist = [...evaluations].sort((a, b) => {
-    const gradeDelta = gradeRank[a.evaluation.grade] - gradeRank[b.evaluation.grade];
-    return gradeDelta || b.evaluation.score - a.evaluation.score || b.listing.visitDate.localeCompare(a.listing.visitDate);
+    const gradeDelta = (a.evaluation ? gradeRank[a.evaluation.grade] : 9) - (b.evaluation ? gradeRank[b.evaluation.grade] : 9);
+    return gradeDelta || (b.evaluation?.score ?? 0) - (a.evaluation?.score ?? 0) || b.listing.visitDate.localeCompare(a.listing.visitDate);
   });
   return (
     <section className="grid gap-3">
@@ -858,8 +1476,16 @@ function Watchlist({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h3 className="text-lg font-bold">{listing.address || w.unnamed}</h3>
-              <p className="text-sm text-ink/65">{street.name} · {money.format(listing.listingPrice)} · {evaluation.grade} / {evaluation.score}</p>
-              <p className="mt-2 text-sm text-ink/75">{evaluation.reasons}</p>
+              {evaluation ? (
+                <>
+                  <p className="text-sm text-ink/65">{street?.name ?? listing.streetKey} · {money.format(listing.listingPrice)} · {evaluation.grade} / {evaluation.score}</p>
+                  <p className="mt-2 text-sm text-ink/75">{evaluation.reasons}</p>
+                </>
+              ) : (
+                <p className={`text-sm ${streetsReady ? "text-clay" : "text-ink/65"}`}>
+                  {listing.streetKey} · {money.format(listing.listingPrice)} · {streetsReady ? w.streetMissing : t.loading}
+                </p>
+              )}
               {listing.rejectedReasons.length > 0 && <p className="mt-2 text-sm text-clay">{w.droppedReasons}: {listing.rejectedReasons.map((reason) => t.rejectedReasons[reason as keyof typeof t.rejectedReasons] ?? reason).join(t.valuation.reasonJoin)}</p>}
             </div>
             <button className="btn" onClick={() => onEdit(listing)}>{w.open}</button>
@@ -933,8 +1559,6 @@ function SettingsPanel({
 
 function DataPanel({
   listings,
-  streets,
-  ppr,
   lastBackupAt,
   onRefresh,
   onSaveStreet,
@@ -943,8 +1567,6 @@ function DataPanel({
   onDeletePpr
 }: {
   listings: Listing[];
-  streets: StreetProfile[];
-  ppr: PprComparable[];
   lastBackupAt: string;
   onRefresh: () => void;
   onSaveStreet: (street: StreetProfile) => void;
@@ -954,9 +1576,19 @@ function DataPanel({
 }) {
   const t = useT();
   const dp = t.data;
+  // Totals come from the paged endpoints (pageSize=1) instead of downloading
+  // the full street/PPR tables just to count them.
+  const streetTotalQuery = useQuery({
+    queryKey: ["streets-total"],
+    queryFn: () => apiJson<StreetListResult>("/api/streets?page=1&pageSize=1")
+  });
+  const pprTotalQuery = useQuery({
+    queryKey: ["ppr-total"],
+    queryFn: () => apiJson<{ total: number }>("/api/ppr?page=1&pageSize=1")
+  });
   const [mode, setMode] = useState<"replace" | "merge">("merge");
   const [streetDraft, setStreetDraft] = useState<StreetProfile>(() => emptyStreet());
-  const [pprDraft, setPprDraft] = useState<PprComparable>(() => emptyPpr(streets[0]?.selectKey ?? ""));
+  const [pprDraft, setPprDraft] = useState<PprComparable>(() => emptyPpr(""));
   const [streetQuery, setStreetQuery] = useState("");
   const [streetMatches, setStreetMatches] = useState<StreetProfile[]>([]);
   const [pprQuery, setPprQuery] = useState("");
@@ -1005,8 +1637,8 @@ function DataPanel({
         <h2 className="text-xl font-bold">{dp.title}</h2>
         <div className="grid gap-3 sm:grid-cols-4">
           <Metric label={dp.viewings} value={dp.count(listings.length)} />
-          <Metric label={dp.streets} value={dp.count(streets.length)} />
-          <Metric label={dp.pprSamples} value={dp.count(ppr.length)} />
+          <Metric label={dp.streets} value={streetTotalQuery.data ? dp.count(streetTotalQuery.data.total) : "…"} />
+          <Metric label={dp.pprSamples} value={pprTotalQuery.data ? dp.count(pprTotalQuery.data.total) : "…"} />
           <Metric label={dp.lastBackup} value={lastBackupAt ? new Date(lastBackupAt).toLocaleString() : dp.neverBackedUp} />
         </div>
         <div className="flex flex-wrap gap-3">
@@ -1106,7 +1738,7 @@ function DataPanel({
           <TextField label={dp.notes} value={pprDraft.notes} onChange={(notes) => setPprDraft({ ...pprDraft, notes })} />
           <div className="flex flex-wrap gap-2">
             <button className="btn btn-primary"><Save size={18} /> {dp.savePpr}</button>
-            <button type="button" className="btn" onClick={() => { setPprDraft(emptyPpr(streets[0]?.selectKey ?? "")); setPprQuery(""); setPprMatches([]); setPprStreetQuery(""); setPprStreetMatches([]); }}><Plus size={18} /> {dp.newPpr}</button>
+            <button type="button" className="btn" onClick={() => { setPprDraft(emptyPpr("")); setPprQuery(""); setPprMatches([]); setPprStreetQuery(""); setPprStreetMatches([]); }}><Plus size={18} /> {dp.newPpr}</button>
             <button type="button" className="btn text-clay" onClick={() => void onDeletePpr(pprDraft.id)}><Trash2 size={18} /> {dp.deletePpr}</button>
           </div>
         </form>
@@ -1194,20 +1826,6 @@ function FlagPill({ flag }: { flag: RedFlag }) {
       <div className="mt-1">{flag.message}</div>
     </div>
   );
-}
-
-// Find the street whose name appears in a scraped address. Prefers the longest
-// match so e.g. "Brawny Square" wins over "Brawny" when both could match.
-function matchStreetKey(address: string, streets: StreetProfile[]): string | undefined {
-  const haystack = address.toLowerCase();
-  let best: StreetProfile | undefined;
-  for (const street of streets) {
-    const name = street.name.trim().toLowerCase();
-    if (name && haystack.includes(name) && (!best || street.name.length > best.name.length)) {
-      best = street;
-    }
-  }
-  return best?.selectKey;
 }
 
 function TextField({ label, value, onChange, type = "text", required = false }: { label: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean }) {

@@ -132,6 +132,15 @@ export function streetGradeValue(grade: string): number {
   return ({ S: 5, A: 4, B: 3, C: 2, Watch: 1 }[grade] ?? 1);
 }
 
+export function getStreetsByKeys(selectKeys: string[]): StreetProfile[] {
+  if (selectKeys.length === 0) return [];
+  const placeholders = selectKeys.map(() => "?").join(",");
+  const rows = sqlite.prepare(
+    `select data from streets where select_key in (${placeholders}) order by region, select_key`
+  ).all(...selectKeys) as Array<{ data: string }>;
+  return rows.map((row) => JSON.parse(row.data) as StreetProfile);
+}
+
 export function getStreetData(selectKey: string): StreetProfile | undefined {
   const row = sqlite.prepare("select data from streets where select_key = ?").get(selectKey) as { data: string } | undefined;
   return row ? JSON.parse(row.data) as StreetProfile : undefined;

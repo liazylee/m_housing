@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getPpr, getPprForStreet, listPpr, searchPpr, upsertPpr } from "@/lib/services/PprService";
+import { getPpr, getPprForStreet, getPprForStreets, listPpr, searchPpr, upsertPpr } from "@/lib/services/PprService";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,6 +16,10 @@ export function GET(request: Request) {
   }
   if (streetKey) {
     return NextResponse.json(getPprForStreet(streetKey, limit));
+  }
+  // Repeated ?streetKeys= params so street keys are encoded individually.
+  if (url.searchParams.has("streetKeys")) {
+    return NextResponse.json(getPprForStreets(url.searchParams.getAll("streetKeys").map((key) => key.trim()).filter(Boolean)));
   }
   if (listParamKeys.some((key) => url.searchParams.has(key))) {
     return NextResponse.json(listPpr({
