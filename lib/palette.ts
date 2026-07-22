@@ -6,6 +6,8 @@ export const palette = {
   clay: "#b65f3b",
   oat: "#f4efe6",
   paper: "#fffaf2",
+  // Medium-severity flag tone (WCAG AA on its 10% tint over paper).
+  amber: "#8a6a1a",
   // Chart series colors validated (CVD + contrast) against the paper surface.
   chartBlue: "#2a78d6",
   chartOrange: "#eb6834"

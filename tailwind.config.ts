@@ -10,7 +10,8 @@ const config: Config = {
         moss: palette.moss,
         clay: palette.clay,
         oat: palette.oat,
-        paper: palette.paper
+        paper: palette.paper,
+        amber: palette.amber
       }
     }
   },

@@ -13,7 +13,7 @@ export function EvaluationCard({ evaluation }: { evaluation: ListingEvaluation }
     <div className="panel">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-lg font-bold">{e.conclusion}: {evaluation.conclusion}</h3>
+          <h3 className="text-base font-semibold">{e.conclusion}: {evaluation.conclusion}</h3>
           <p className="text-sm text-ink/70">{e.score} {evaluation.score} / 100 · {e.grade} {evaluation.grade}</p>
         </div>
         <span className={`rounded-md px-2 py-1 text-sm font-bold ${evaluation.budget.status === "Over budget" ? "bg-clay/15 text-clay" : "bg-moss/15 text-moss"}`}>

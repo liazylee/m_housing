@@ -23,18 +23,18 @@ export function PprList({
   return (
     <div className="grid gap-2">
       {warning && <p className="rounded-md bg-clay/15 p-2 text-sm text-clay">{warning}</p>}
-      {note && <p className="text-sm text-ink/60">{note}</p>}
+      {note && <p className="text-sm text-ink/50">{note}</p>}
       {items.map((item) =>
         variant === "row" ? (
           <div key={item.id} className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-ink/10 bg-white p-2 text-sm">
             <span className="min-w-0 flex-1 truncate font-semibold">{item.address}</span>
-            <span className="text-ink/65">{item.date}</span>
+            <span className="text-ink/70">{item.date}</span>
             <span className="font-bold">{money.format(item.price)}</span>
           </div>
         ) : (
           <div key={item.id} className="rounded-md border border-ink/10 bg-white p-3 text-sm">
             <div className="font-semibold">{item.address}</div>
-            <div className="text-ink/65">{item.date} · {money.format(item.price)} · {item.bedrooms} {t.listing.beds}</div>
+            <div className="text-ink/70">{item.date} · {money.format(item.price)} · {item.bedrooms} {t.listing.beds}</div>
           </div>
         )
       )}

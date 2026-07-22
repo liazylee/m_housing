@@ -27,14 +27,14 @@ export function Watchlist({
         <article key={listing.id} className="panel">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <h3 className="text-lg font-bold">{listing.address || w.unnamed}</h3>
+              <h3 className="text-base font-semibold">{listing.address || w.unnamed}</h3>
               {evaluation ? (
                 <>
-                  <p className="text-sm text-ink/65">{street?.name ?? listing.streetKey} · {money.format(listing.listingPrice)} · {evaluation.grade} / {evaluation.score}</p>
-                  <p className="mt-2 text-sm text-ink/75">{evaluation.reasons}</p>
+                  <p className="text-sm text-ink/70">{street?.name ?? listing.streetKey} · {money.format(listing.listingPrice)} · {evaluation.grade} / {evaluation.score}</p>
+                  <p className="mt-2 text-sm text-ink/70">{evaluation.reasons}</p>
                 </>
               ) : (
-                <p className={`text-sm ${streetsReady ? "text-clay" : "text-ink/65"}`}>
+                <p className={`text-sm ${streetsReady ? "text-clay" : "text-ink/70"}`}>
                   {listing.streetKey} · {money.format(listing.listingPrice)} · {streetsReady ? w.streetMissing : t.loading}
                 </p>
               )}

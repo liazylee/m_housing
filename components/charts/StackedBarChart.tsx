@@ -29,7 +29,7 @@ export function StackedBarChart({
 
   return (
     <div className="relative">
-      <div className="mb-1 flex flex-wrap gap-4 text-xs text-ink/75">
+      <div className="mb-1 flex flex-wrap gap-4 text-xs text-ink/70">
         {segments.map((segment) => (
           <span key={segment.label} className="inline-flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: segment.color }} /> {segment.label}
@@ -97,12 +97,12 @@ export function StackedBarChart({
         >
           <div className="font-bold">{xLabels[hover]}</div>
           {segments.map((segment) => (
-            <div key={segment.label} className="mt-0.5 flex items-center gap-1.5 text-ink/80">
+            <div key={segment.label} className="mt-0.5 flex items-center gap-1.5 text-ink/70">
               <span className="inline-block h-2 w-2 rounded-sm" style={{ background: segment.color }} />
               {segment.label}: {segment.values[hover] ?? 0}
             </div>
           ))}
-          <div className="mt-0.5 text-ink/60">Σ {totals[hover]}</div>
+          <div className="mt-0.5 text-ink/50">Σ {totals[hover]}</div>
         </div>
       )}
     </div>

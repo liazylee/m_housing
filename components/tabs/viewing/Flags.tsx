@@ -22,7 +22,7 @@ export function Flags({
   return (
     <section className="grid gap-4">
       <div className="panel flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-bold">{f.title}</h2>
+        <h2 className="text-base font-semibold">{f.title}</h2>
         <Select label={f.filter} value={severity} options={["All", "Critical", "High", "Medium", "Info"]} onChange={setSeverity} />
       </div>
       <div className="grid gap-3">
@@ -30,9 +30,9 @@ export function Flags({
           <article key={`${listing.id}-${flag.id}`} className="panel">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
-                <p className="text-sm text-ink/65">{listing.address || f.unnamed}</p>
+                <p className="text-sm text-ink/70">{listing.address || f.unnamed}</p>
                 <FlagPill flag={flag} />
-                <p className="mt-2 text-sm text-ink/75">{flag.action}</p>
+                <p className="mt-2 text-sm text-ink/70">{flag.action}</p>
               </div>
               <Select
                 label={f.status}

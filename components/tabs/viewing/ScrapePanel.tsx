@@ -79,7 +79,7 @@ export function ScrapePanel({
         </button>
       </div>
       {scrapeError && <span className="mt-1 text-sm text-clay">{scrapeError}</span>}
-      <button type="button" className="mt-1 self-start text-sm text-ink/60 underline" onClick={() => setShowPaste((value) => !value)}>
+      <button type="button" className="mt-1 self-start text-sm text-ink/50 underline" onClick={() => setShowPaste((value) => !value)}>
         {l.pasteToggle}
       </button>
       {showPaste && (

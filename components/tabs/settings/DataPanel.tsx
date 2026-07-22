@@ -90,7 +90,7 @@ export function DataPanel({
   return (
     <section className="grid gap-4">
       <div className="panel grid gap-4">
-        <h2 className="text-xl font-bold">{dp.title}</h2>
+        <h2 className="text-base font-semibold">{dp.title}</h2>
         <div className="grid gap-3 sm:grid-cols-4">
           <Metric label={dp.viewings} value={dp.count(listings.length)} />
           <Metric label={dp.streets} value={streetTotalQuery.data ? dp.count(streetTotalQuery.data.total) : "…"} />
@@ -116,7 +116,7 @@ export function DataPanel({
             void onSaveStreet({ ...streetDraft, lastReviewedAt: new Date().toISOString().slice(0, 10) });
           }}
         >
-          <h2 className="text-xl font-bold">{dp.streetCrud}</h2>
+          <h2 className="text-base font-semibold">{dp.streetCrud}</h2>
           <SearchPicker
             label={dp.searchLoadStreet}
             value={streetQuery}
@@ -157,7 +157,7 @@ export function DataPanel({
             void onSavePpr(pprDraft);
           }}
         >
-          <h2 className="text-xl font-bold">{dp.pprCrud}</h2>
+          <h2 className="text-base font-semibold">{dp.pprCrud}</h2>
           <SearchPicker
             label={dp.searchLoadPpr}
             value={pprQuery}

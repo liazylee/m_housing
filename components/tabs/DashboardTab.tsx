@@ -28,9 +28,9 @@ export function DashboardTab({
 }) {
   const t = useT();
   const d = t.dashboard;
-  const [probePrice, setProbePrice] = useState(String(Math.round(budget.comfortablePrice)));
+  const [probePrice, setProbePrice] = useState(String(Math.floor(budget.comfortablePrice)));
   useEffect(() => {
-    setProbePrice(String(Math.round(budget.comfortablePrice)));
+    setProbePrice(String(Math.floor(budget.comfortablePrice)));
   }, [setting.activeScenario, budget.comfortablePrice]);
   const scenario = activeScenario(setting);
   const probeBudget = calculateBudget(scenario, Number(probePrice || 0));
@@ -46,8 +46,8 @@ export function DashboardTab({
       <div className="panel">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold">{d.title}</h2>
-            <p className="text-sm text-ink/65">{d.currentScenario}: {t.scenarios[scenario.key]}</p>
+            <h2 className="text-base font-semibold">{d.title}</h2>
+            <p className="text-sm text-ink/70">{d.currentScenario}: {t.scenarios[scenario.key]}</p>
           </div>
           <button className="btn btn-primary" onClick={onNew}>
             <Plus size={18} /> {d.newViewing}
@@ -75,25 +75,26 @@ export function DashboardTab({
             detail={d.comfortableDetail(money.format(budget.absoluteLimit), money.format(scenario.stretchAmount), money.format(budget.comfortablePrice))}
           />
         </div>
-        <div className="mt-4 grid gap-3 rounded-md bg-white p-3 sm:grid-cols-[1fr_1fr_1fr]">
-          <NumberField label={d.probePriceLabel} value={probePrice} onChange={setProbePrice} />
-          <ExplainedMetric
-            label={d.remainingCashForecast}
-            value={money.format(probeBudget.remainingCashAtPrice)}
-            detail={d.remainingCashDetail(money.format(scenario.savings), money.format(transactionCosts), money.format(probePriceValue * scenario.stampDutyRate), money.format(probeDeposit), money.format(probeBudget.remainingCashAtPrice), money.format(probeLoan))}
-          />
-          <ExplainedMetric
-            label={d.budgetStatus}
-            value={probeBudget.status}
-            detail={d.budgetStatusDetail(money.format(budget.comfortablePrice), scenario.key === "stretch" ? "Stretch" : "Within limit", money.format(budget.absoluteLimit))}
-          />
-        </div>
-        <div className="mt-4 rounded-md bg-moss/10 p-3 text-sm text-ink/75">
-          {d.cashNote}
-        </div>
+        <details open className="mt-4 rounded-md bg-white p-3">
+          <summary className="cursor-pointer text-base font-semibold">{d.probeCalcTitle}</summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_1fr]">
+            <NumberField label={d.probePriceLabel} value={probePrice} onChange={setProbePrice} />
+            <ExplainedMetric
+              label={d.remainingCashForecast}
+              value={money.format(probeBudget.remainingCashAtPrice)}
+              detail={d.remainingCashDetail(money.format(scenario.savings), money.format(transactionCosts), money.format(probePriceValue * scenario.stampDutyRate), money.format(probeDeposit), money.format(probeBudget.remainingCashAtPrice), money.format(probeLoan))}
+            />
+            <ExplainedMetric
+              label={d.budgetStatus}
+              value={probeBudget.status}
+              detail={d.budgetStatusDetail(money.format(budget.comfortablePrice), scenario.key === "stretch" ? "Stretch" : "Within limit", money.format(budget.absoluteLimit))}
+            />
+          </div>
+          <p className="mt-3 text-xs text-ink/50">{d.cashNote}</p>
+        </details>
       </div>
       <aside className="panel">
-        <h2 className="text-xl font-bold">{d.recentStatus}</h2>
+        <h2 className="text-base font-semibold">{d.recentStatus}</h2>
         <div className="mt-4 grid gap-3">
           <button type="button" className="text-left" onClick={onOpenShortlist}>
             <Metric label={d.viewings} value={d.countListings(listings.length)} />
@@ -102,7 +103,7 @@ export function DashboardTab({
             <Metric label={d.openFlags} value={d.countFlags(openFlags.length)} />
           </button>
         </div>
-        <p className="mt-3 text-xs text-ink/60">{d.lastBackup}: {lastBackupAt ? new Date(lastBackupAt).toLocaleString() : d.neverBackedUp}</p>
+        <p className="mt-3 text-xs text-ink/50">{d.lastBackup}: {lastBackupAt ? new Date(lastBackupAt).toLocaleString() : d.neverBackedUp}</p>
       </aside>
     </section>
   );

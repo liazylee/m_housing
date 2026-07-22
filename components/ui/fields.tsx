@@ -49,7 +49,7 @@ export function SearchPicker<T>({
             <button
               key={`${render(item)}-${index}`}
               type="button"
-              className="min-w-0 rounded px-2 py-2 text-left text-sm text-ink/75 hover:bg-moss/10"
+              className="min-w-0 rounded px-2 py-2 text-left text-sm text-ink/70 hover:bg-moss/10"
               onClick={() => onPick(item)}
             >
               <span className="block truncate">{render(item)}</span>

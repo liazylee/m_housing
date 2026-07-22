@@ -75,7 +75,7 @@ export function ListingEditor({
     <section className="grid gap-4 lg:grid-cols-[1fr_0.85fr]">
       <form className="panel grid gap-3" onSubmit={(event) => { event.preventDefault(); void onSave(draft); }}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-xl font-bold">{l.title}</h2>
+          <h2 className="text-base font-semibold">{l.title}</h2>
           <div className="flex gap-2">
             <button type="button" className="btn" onClick={onFresh}><Plus size={18} /> {l.newRecord}</button>
             <button type="button" className="btn text-clay" onClick={() => void onDelete(draft.id)}><Trash2 size={18} /> {l.delete}</button>
@@ -176,7 +176,7 @@ export function ListingEditor({
         )}
         {draft.streetKey && (
           <div className="panel">
-            <h3 className="text-lg font-bold">{l.pprCompare}</h3>
+            <h3 className="text-base font-semibold">{l.pprCompare}</h3>
             <div className="mt-3">
               <PprList
                 items={visibleStreetPpr}

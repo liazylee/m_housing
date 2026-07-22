@@ -16,7 +16,7 @@ export function ScenariosPanel({
   const c = t.settings;
   return (
     <div className="panel grid gap-3">
-      <h2 className="text-xl font-bold">{c.scenariosTitle}</h2>
+      <h2 className="text-base font-semibold">{c.scenariosTitle}</h2>
       <div className="grid gap-3 lg:grid-cols-3">
         {setting.scenarios.map((scenario) => (
           <div key={scenario.key} className="rounded-md border border-ink/10 bg-white p-3">

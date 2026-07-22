@@ -73,7 +73,7 @@ export function TrendChart({
   return (
     <div className="relative">
       {series.length > 1 && (
-        <div className="mb-1 flex flex-wrap gap-4 text-xs text-ink/75">
+        <div className="mb-1 flex flex-wrap gap-4 text-xs text-ink/70">
           {series.map((line) => (
             <span key={line.label} className="inline-flex items-center gap-1.5">
               <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: line.color }} /> {line.label}
@@ -138,7 +138,7 @@ export function TrendChart({
         >
           <div className="font-bold">{xLabels[hover]}</div>
           {series.map((line) => (
-            <div key={line.label} className="mt-0.5 flex items-center gap-1.5 text-ink/80">
+            <div key={line.label} className="mt-0.5 flex items-center gap-1.5 text-ink/70">
               <span className="inline-block h-2 w-2 rounded-sm" style={{ background: line.color }} />
               {line.label}: {line.values[hover] === null ? "n/a" : yFormat(line.values[hover] as number)}
             </div>

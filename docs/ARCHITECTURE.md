@@ -62,9 +62,28 @@ app/
   providers.tsx
   globals.css
 
+components/
+  i18n.tsx            # I18nContext + useT（React 侧；lib/i18n.ts 保持纯数据）
+  ui/                 # fields / metrics / FlagPill / Segmented / ScenarioSwitch
+  charts/             # TrendChart / StackedBarChart（内联 SVG）
+  shared/             # PprList（三处 PPR 对照的统一渲染）
+  tabs/
+    DashboardTab.tsx
+    ViewingTab.tsx    # 子视图壳：记录 / 榜单 / 红旗
+    StreetsTab.tsx
+    MarketTab.tsx
+    SettingsTab.tsx   # 子视图壳：偏好与规则 / 预算情景 / 数据与备份
+    viewing/          # ListingEditor / ScrapePanel / Checklist / EvaluationCard / Watchlist / Flags
+    settings/         # RulesPanel / ScenariosPanel / DataPanel
+
 lib/
   db.ts
   backup.ts
+  api.ts              # apiJson 与设置保存 helper
+  format.ts           # money / percent / pretty
+  options.ts          # 表单选项字典（含 region / grade）
+  palette.ts          # 颜色单一来源（tailwind 与图表共用）
+  sw-cleanup.ts
   i18n.ts
   seed.ts
   types.ts
@@ -97,7 +116,7 @@ docs/
 
 关键文件职责：
 
-- `app/page.tsx`：主工作台。包含首页、街道筛选、行情、看房录入、红旗、榜单、设置、数据管理几个 tab。行情 tab 展示 CSO 中位价曲线（区域可选全部 140 个 Eircode 区域或全爱尔兰汇总，叠加当前预算情景的绝对上限/舒适买入价参考线）、PPR 年度趋势图（范围可选 Athlone 镇 / 全爱尔兰 / 任一郡；中位价 + P25–P75 区间、成交量新旧拆分）和 PPR 分页浏览（仅本地两郡数据，全国表不存地址）；页内有"刷新 CSO 数据"和"刷新 PPR 数据"两个手动刷新按钮。图表为内联 SVG，无图表依赖。数据通过 TanStack Query 按模块懒加载（settings / params / streets / ppr / listings / lastBackup 各自一个缓存），写入后调用 `invalidateQueries()` 刷新。
+- `app/page.tsx`：主工作台的编排层（约 300 行）。持有全部根状态（当前 tab 与子视图、语言、看房草稿、街道筛选条件）、8 个 TanStack Query 缓存和全部写入函数；各 tab 的渲染在 `components/tabs/*`。导航为 5 个顶级 tab：首页 / 看房（子视图：记录 · 榜单 · 红旗）/ 街道 / 行情 / 设置（子视图：偏好与规则 · 预算情景 · 数据与备份）；移动端导航固定在底部。跨 tab 跳转（新建看房、街道「用于看房」、首页状态卡）统一经根组件的 `openListingRecord()` 落到看房·记录子视图。行情 tab 展示 CSO 中位价曲线（区域可选全部 140 个 Eircode 区域或全爱尔兰汇总，叠加当前预算情景的绝对上限/舒适买入价参考线）、PPR 年度趋势图（范围可选 Athlone 镇 / 全爱尔兰 / 任一郡；中位价 + P25–P75 区间、成交量新旧拆分）和 PPR 分页浏览（仅本地两郡数据，全国表不存地址）；页内有"刷新 CSO 数据"和"刷新 PPR 数据"两个手动刷新按钮。图表为内联 SVG，无图表依赖。数据通过 TanStack Query 按模块懒加载（settings / params / streets / ppr / listings / lastBackup 各自一个缓存），写入后调用 `invalidateQueries()` 刷新。
 - `app/providers.tsx`：客户端 `QueryClientProvider`，在 `layout.tsx` 中包裹整个应用。
 - `app/api/**/route.ts`：服务端 API。只负责 HTTP、解析参数、调用 Service，不含 SQL。
 - `lib/db.ts`：SQLite 连接、表结构、索引，以及 `meta` 键值读写（`getMeta`/`setMeta`）。
@@ -116,8 +135,8 @@ docs/
 
 项目分层如下：
 
-1. UI 层：`app/page.tsx`
-   负责收集用户输入、展示计算结果、调用 API 保存/删除/导入/导出。
+1. UI 层：`app/page.tsx`（状态与编排）+ `components/`（渲染）
+   page.tsx 持有根状态、query 缓存与写入函数；components/tabs/* 负责收集用户输入、展示计算结果，经 props 回调保存/删除/导入/导出。
 
 2. API 层：`app/api/*`
    只负责 HTTP、参数解析和调用 Service，不写 SQL。
@@ -248,7 +267,7 @@ create table cso_series (
 
 ## 8. 数据管理
 
-页面的“数据”tab 支持：
+设置 tab 的「数据与备份」子视图支持：
 
 - 导出完整 JSON；
 - 导入完整 JSON，支持合并或替换；
@@ -271,7 +290,7 @@ Unknown 是合法输入。未知面积、未知 BER、未知维修预算不会�
 
 ## 10. 维护建议
 
-- 新增业务字段时，先更新 `lib/types.ts`，再更新 `lib/seed.ts` 默认值和 `app/page.tsx` 表单。
+- 新增业务字段时，先更新 `lib/types.ts`，再更新 `lib/seed.ts` 默认值和 `components/tabs/` 下对应表单（看房表单在 `components/tabs/viewing/ListingEditor.tsx`，现场检查清单在 `components/tabs/viewing/Checklist.tsx`，其分组常量在同文件内维护）。
 - 如果字段需要查询排序，再在 `lib/db.ts` 中增加冗余列和索引，并在对应 Repository 里写查询；否则只存进 JSON `data` 即可。
 - SQL 只写在 `lib/repositories/*`，业务逻辑只写在 `lib/services/*`，API route 不写 SQL。
 - 修改估价、评分、红旗逻辑时优先改 `lib/valuation.ts`，不要把计算结果写入 SQLite。

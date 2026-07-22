@@ -4,7 +4,7 @@
 
 :root {
   color: #18211f;
-  background: #fffaf2;
+  background: #f4efe6;
 }
 
 * {
@@ -14,12 +14,8 @@
 body {
   min-height: 100vh;
   margin: 0;
-  background:
-    linear-gradient(180deg, rgba(244, 239, 230, 0.92), rgba(255, 250, 242, 0.96)),
-    url("https://images.unsplash.com/photo-1560185008-b033106af5c3?auto=format&fit=crop&w=1800&q=80");
-  background-attachment: fixed;
-  background-size: cover;
-  font-family: Arial, Helvetica, sans-serif;
+  background: #f4efe6;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
 button,
@@ -31,7 +27,7 @@ textarea {
 
 @layer components {
   .panel {
-    @apply rounded-lg border border-ink/10 bg-paper/95 p-4 shadow-sm;
+    @apply rounded-lg border border-ink/10 bg-paper p-4 shadow-sm;
   }
 
   .field {
@@ -39,7 +35,7 @@ textarea {
   }
 
   .label {
-    @apply text-xs font-semibold uppercase tracking-normal text-ink/60;
+    @apply text-xs font-semibold uppercase tracking-normal text-ink/50;
   }
 
   .input {

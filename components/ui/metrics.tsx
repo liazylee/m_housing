@@ -18,10 +18,10 @@ export function ExplainedMetric({ label, value, detail }: { label: string; value
             <div className="label">{label}</div>
             <div className="mt-1 break-words text-lg font-bold">{value}</div>
           </div>
-          <span className="rounded-full border border-ink/15 px-2 py-0.5 text-xs font-bold text-ink/60 group-open:bg-moss group-open:text-white">?</span>
+          <span className="rounded-full border border-ink/15 px-2 py-0.5 text-xs font-bold text-ink/50 group-open:bg-moss group-open:text-white">?</span>
         </div>
       </summary>
-      <div className="mt-3 rounded-md bg-paper p-3 text-sm leading-6 text-ink/75">
+      <div className="mt-3 rounded-md bg-paper p-3 text-sm leading-6 text-ink/70">
         {detail}
       </div>
     </details>

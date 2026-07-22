@@ -18,10 +18,7 @@ export const messages = {
       streets: "Streets",
       market: "Market",
       listing: "Viewing",
-      flags: "Red Flags",
-      watchlist: "Shortlist",
-      settings: "Settings",
-      data: "Backup"
+      settings: "Settings"
     },
     viewingViews: { record: "Record", shortlist: "Shortlist", flags: "Red flags" },
     settingsViews: { rules: "Preferences & rules", scenarios: "Budget scenarios", data: "Data & backup" },
@@ -30,6 +27,7 @@ export const messages = {
     retry: "Retry",
     dashboard: {
       title: "Budget cockpit",
+      probeCalcTitle: "Probe price calculator",
       currentScenario: "Current scenario",
       newViewing: "New viewing",
       loanLimit: "Loan limit",
@@ -380,10 +378,7 @@ export const messages = {
       streets: "街道",
       market: "行情",
       listing: "看房",
-      flags: "红旗",
-      watchlist: "榜单",
-      settings: "设置",
-      data: "备份"
+      settings: "设置"
     },
     viewingViews: { record: "记录", shortlist: "榜单", flags: "红旗" },
     settingsViews: { rules: "偏好与规则", scenarios: "预算情景", data: "数据与备份" },
@@ -392,6 +387,7 @@ export const messages = {
     retry: "重试",
     dashboard: {
       title: "预算驾驶舱",
+      probeCalcTitle: "试探价计算器",
       currentScenario: "当前情景",
       newViewing: "新建看房",
       loanLimit: "贷款上限",

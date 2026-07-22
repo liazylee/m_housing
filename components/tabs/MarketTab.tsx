@@ -110,8 +110,8 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
       <div className="panel">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold">{m.csoTitle}</h2>
-            <p className="mt-1 text-sm text-ink/65">{m.csoNote}</p>
+            <h2 className="text-base font-semibold">{m.csoTitle}</h2>
+            <p className="mt-1 text-sm text-ink/70">{m.csoNote}</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
             {hasCso && market && (
@@ -127,12 +127,12 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
               <button className="btn" onClick={() => void refreshCso()} disabled={refreshing}>
                 <RefreshCw size={16} /> {refreshing ? m.refreshing : m.refresh}
               </button>
-              {market?.updatedAt && <p className="mt-1 text-xs text-ink/55">{m.updatedAt(new Date(market.updatedAt).toLocaleString())}</p>}
+              {market?.updatedAt && <p className="mt-1 text-xs text-ink/50">{m.updatedAt(new Date(market.updatedAt).toLocaleString())}</p>}
               {refreshError && <p className="mt-1 text-sm text-clay">{refreshError}</p>}
             </div>
           </div>
         </div>
-        {!hasCso && <p className="mt-4 rounded-md bg-moss/10 p-3 text-sm text-ink/75">{m.csoEmpty}</p>}
+        {!hasCso && <p className="mt-4 rounded-md bg-moss/10 p-3 text-sm text-ink/70">{m.csoEmpty}</p>}
         {hasCso && market && (
           <>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -162,7 +162,7 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
       <div className="panel">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold">{m.pprTitle}</h2>
+            <h2 className="text-base font-semibold">{m.pprTitle}</h2>
             {pprRefreshMessage && <p className="mt-1 text-sm text-moss">{pprRefreshMessage}</p>}
             {pprRefreshError && <p className="mt-1 text-sm text-clay">{pprRefreshError}</p>}
           </div>
@@ -176,7 +176,7 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
         {years.length > 0 && (
           <div className="mt-4 grid gap-6 lg:grid-cols-2">
             <div>
-              <h3 className="text-sm font-bold text-ink/75">{m.medianChart}</h3>
+              <h3 className="text-sm font-semibold text-ink/70">{m.medianChart}</h3>
               <TrendChart
                 xLabels={yearLabels}
                 series={[{ label: m.medianChart, color: palette.chartBlue, values: years.map((item) => item.median) }]}
@@ -185,7 +185,7 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
               />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-ink/75">{m.volumeChart}</h3>
+              <h3 className="text-sm font-semibold text-ink/70">{m.volumeChart}</h3>
               <StackedBarChart
                 xLabels={yearLabels}
                 segments={[
@@ -196,7 +196,7 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
             </div>
           </div>
         )}
-        <p className="mt-3 text-xs text-ink/60">
+        <p className="mt-3 text-xs text-ink/50">
           {m.dataNote} {m.partialYearMark}
           {statsQuery.data?.latestDate ? ` · ${m.latestSale(statsQuery.data.latestDate)}` : ""}
         </p>
@@ -204,7 +204,7 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
 
       <div className="panel">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-xl font-bold">{m.browserTitle}</h2>
+          <h2 className="text-base font-semibold">{m.browserTitle}</h2>
           <input
             className="input max-w-xs"
             value={searchInput}
@@ -216,7 +216,7 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
           {(browse?.items ?? []).map((item) => (
             <div key={item.id} className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-ink/10 bg-white p-2 text-sm">
               <span className="min-w-0 flex-1 truncate font-semibold">{item.address}</span>
-              <span className="text-ink/65">{item.date}</span>
+              <span className="text-ink/70">{item.date}</span>
               <span className="font-bold">{money.format(item.price)}</span>
             </div>
           ))}

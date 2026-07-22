@@ -113,8 +113,8 @@ export function StreetsTab({
           <article key={street.selectKey} className={`panel cursor-pointer ${selectedStreet?.selectKey === street.selectKey ? "ring-2 ring-moss" : ""}`} onClick={() => setSelectedKey(street.selectKey)}>
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-lg font-bold">{street.name}</h3>
-                <p className="text-sm text-ink/65">{street.region} · {street.streetGrade}{street.commuteMinutes > 0 ? ` · ${street.commuteMinutes} ${s.minutes}` : ""}</p>
+                <h3 className="text-base font-semibold">{street.name}</h3>
+                <p className="text-sm text-ink/70">{street.region} · {street.streetGrade}{street.commuteMinutes > 0 ? ` · ${street.commuteMinutes} ${s.minutes}` : ""}</p>
               </div>
               <button className="btn" onClick={(event) => { event.stopPropagation(); onPick(street.selectKey); }}>{s.useForViewing}</button>
             </div>
@@ -132,8 +132,8 @@ export function StreetsTab({
           <article className="panel">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
-                <h2 className="text-xl font-bold">{selectedStreet.name}</h2>
-                <p className="text-sm text-ink/65">
+                <h2 className="text-base font-semibold">{selectedStreet.name}</h2>
+                <p className="text-sm text-ink/70">
                   {selectedStreet.streetGrade} {s.grade} · {selectedStreet.region} · {s.lastReviewed} {selectedStreet.lastReviewedAt}
                 </p>
               </div>
@@ -157,7 +157,7 @@ export function StreetsTab({
             <div className="mt-4 rounded-md bg-white p-3 text-sm">
               <h3 className="font-bold">{s.planningAndRoads}</h3>
               <p className="mt-1 text-ink/70">{s.riskTags}: {selectedStreet.planningRisk.join(" / ")}</p>
-              <p className="mt-1 text-ink/75">{selectedStreet.planningRiskDetail || s.noPlanning}</p>
+              <p className="mt-1 text-ink/70">{selectedStreet.planningRiskDetail || s.noPlanning}</p>
             </div>
 
             <div className="mt-4 rounded-md bg-white p-3 text-sm">
@@ -177,7 +177,7 @@ export function StreetsTab({
 
             <div className="mt-4 rounded-md bg-moss/10 p-3 text-sm">
               <h3 className="font-bold">{s.mustCheck}</h3>
-              <ul className="mt-2 space-y-1 text-ink/75">
+              <ul className="mt-2 space-y-1 text-ink/70">
                 {selectedStreet.checklist.map((item) => <li key={item}>· {item}</li>)}
               </ul>
             </div>

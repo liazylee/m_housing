@@ -22,7 +22,7 @@ export function RulesPanel({
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="panel grid gap-3">
-        <h2 className="text-xl font-bold">{c.preferenceSliders}</h2>
+        <h2 className="text-base font-semibold">{c.preferenceSliders}</h2>
         {Object.entries(setting.preferences).map(([key, value]) => (
           <label key={key} className="field">
             <span className="label">{key} · {c.normalizedWeight} {Math.round(weights[key as keyof typeof weights])}%</span>
@@ -38,7 +38,7 @@ export function RulesPanel({
         ))}
       </div>
       <div className="panel grid gap-3">
-        <h2 className="text-xl font-bold">{c.hardRulesTitle}</h2>
+        <h2 className="text-base font-semibold">{c.hardRulesTitle}</h2>
         <Select label={c.minBer} value={setting.hardRules.minBer} options={["A", "B", "C", "D", "E", "F", "G"]} onChange={(minBer) => onSaveSetting({ ...setting, hardRules: { ...setting.hardRules, minBer: minBer as BuyerSetting["hardRules"]["minBer"] } })} />
         <Select label={c.minBedrooms} value={String(setting.hardRules.minBedrooms)} options={["2", "3", "4", "5"]} onChange={(value) => onSaveSetting({ ...setting, hardRules: { ...setting.hardRules, minBedrooms: Number(value) as BuyerSetting["hardRules"]["minBedrooms"] } })} />
         <Select label={c.minGarden} value={setting.hardRules.minGarden} options={["very_small", "small", "medium", "large", "very_large"]} onChange={(minGarden) => onSaveSetting({ ...setting, hardRules: { ...setting.hardRules, minGarden: minGarden as BuyerSetting["hardRules"]["minGarden"] } })} />

@@ -197,12 +197,12 @@ export default function Page() {
 
   return (
     <I18nContext.Provider value={t}>
-    <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-4 p-3 sm:p-5">
-      <header className="flex flex-col gap-3 rounded-lg bg-paper/95 p-4 shadow-sm sm:flex-row sm:items-end sm:justify-between">
+    <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-4 p-3 pb-24 sm:p-5">
+      <header className="flex flex-col gap-3 rounded-lg bg-paper p-4 shadow-sm sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm font-semibold text-moss">{t.header.brand}</p>
-          <h1 className="text-2xl font-bold tracking-normal sm:text-3xl">{t.header.title}</h1>
-          <p className="mt-1 max-w-2xl text-sm text-ink/70">
+          <h1 className="text-xl font-bold tracking-normal sm:text-2xl">{t.header.title}</h1>
+          <p className="mt-1 hidden max-w-2xl text-sm text-ink/70 sm:block">
             {t.header.subtitle}
           </p>
         </div>
@@ -212,7 +212,7 @@ export default function Page() {
         </div>
       </header>
 
-      <nav className="grid grid-cols-5 gap-2 rounded-lg bg-paper/95 p-2 shadow-sm">
+      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 gap-1 border-t border-ink/10 bg-paper p-1 pb-[env(safe-area-inset-bottom)] shadow-sm sm:static sm:gap-2 sm:rounded-lg sm:border sm:p-2">
         {tabs.map((item) => (
           <button
             key={item.key}

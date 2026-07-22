@@ -38,7 +38,7 @@ export function Checklist({ listing, onChange }: { listing: Listing; onChange: (
 
   return (
     <div className="grid gap-3">
-      <h3 className="text-lg font-bold">{t.checklist.heading}</h3>
+      <h3 className="text-base font-semibold">{t.checklist.heading}</h3>
       {checklistGroups.map((group) => (
         <details key={group.key} open className="rounded-md border border-ink/10 bg-white p-3">
           <summary className="cursor-pointer text-sm font-semibold">{t.checklist.groups[group.key]}</summary>
