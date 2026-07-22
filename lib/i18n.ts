@@ -23,6 +23,8 @@ export const messages = {
       settings: "Settings",
       data: "Backup"
     },
+    viewingViews: { record: "Record", shortlist: "Shortlist", flags: "Red flags" },
+    settingsViews: { rules: "Preferences & rules", scenarios: "Budget scenarios", data: "Data & backup" },
     loading: "Loading SQLite data...",
     loadFailed: "Failed to load SQLite data",
     retry: "Retry",
@@ -97,6 +99,10 @@ export const messages = {
     },
     listing: {
       title: "On-site viewing entry",
+      sectionBasics: "Basics",
+      sectionCondition: "Property condition",
+      sectionObservations: "On-site observations",
+      sectionTransaction: "Deal status",
       newRecord: "New record",
       delete: "Delete",
       save: "Save",
@@ -281,6 +287,11 @@ export const messages = {
     },
     checklist: {
       heading: "On-site checklist",
+      groups: {
+        exterior: "Exterior & environment",
+        condition: "Property condition",
+        legal: "Legal & transaction"
+      },
       fields: {
         parking: { label: "Parking", options: { adequate: "Adequate", tight: "Tight", insufficient: "Insufficient", unverified: "Unverified" } },
         road: { label: "Road", options: { quiet: "Quiet", average: "Average", busy: "Busy", unverified: "Unverified" } },
@@ -290,10 +301,16 @@ export const messages = {
         cracks: { label: "Cracks", options: { none_visible: "None visible", cosmetic: "Cosmetic suspicion", needs_expert: "Needs expert opinion", unverified: "Unverified" } },
         roof: { label: "Roof & gutters", options: { good: "Good", suspect: "Suspect", aged: "Visibly aged", unverified: "Unverified" } },
         windows: { label: "Windows", options: { modern_double: "Modern double", old_double: "Old double", single: "Single", unverified: "Unverified" } },
+        maintenance: { label: "Refuse & upkeep", options: { good: "Good", average: "Average", concern: "Concerning", unverified: "Unverified" } },
+        boiler: { label: "Boiler / heat pump", options: { recent: "Recently updated", older: "Older", unclear: "Unclear", unverified: "Unverified" } },
+        electrics: { label: "Fuse board & sockets", options: { modern: "Modern", older: "Older", needs_check: "Needs checking", unverified: "Unverified" } },
         berSeen: { label: "BER cert seen", options: { yes: "Yes", no: "No" } },
         sqmChecked: { label: "Area verified", options: { yes: "Yes", no: "No" } },
+        titleAsked: { label: "Title type asked", options: { yes: "Yes", no: "No" } },
         planningChecked: { label: "Planning maps checked", options: { yes: "Yes", no: "No" } },
-        secondViewing: { label: "Second viewing", options: { yes: "Yes", no: "No" } }
+        pprChecked: { label: "PPR sales checked", options: { yes: "Yes", no: "No" } },
+        secondViewing: { label: "Second viewing", options: { yes: "Yes", no: "No" } },
+        surveyorNeed: { label: "Surveyor", options: { not_needed: "Not needed yet", required: "Must do", recommended: "Recommended" } }
       }
     },
     rejectedReasons: {
@@ -368,6 +385,8 @@ export const messages = {
       settings: "设置",
       data: "备份"
     },
+    viewingViews: { record: "记录", shortlist: "榜单", flags: "红旗" },
+    settingsViews: { rules: "偏好与规则", scenarios: "预算情景", data: "数据与备份" },
     loading: "正在加载 SQLite 数据...",
     loadFailed: "加载 SQLite 数据失败",
     retry: "重试",
@@ -440,6 +459,10 @@ export const messages = {
     },
     listing: {
       title: "看房现场录入",
+      sectionBasics: "基本信息",
+      sectionCondition: "房屋条件",
+      sectionObservations: "现场观察",
+      sectionTransaction: "交易状态",
       newRecord: "新记录",
       delete: "删除",
       save: "保存",
@@ -623,6 +646,11 @@ export const messages = {
     },
     checklist: {
       heading: "现场检查清单",
+      groups: {
+        exterior: "外部与环境",
+        condition: "房屋状况",
+        legal: "法律与交易"
+      },
       fields: {
         parking: { label: "停车", options: { adequate: "足够", tight: "勉强", insufficient: "不足", unverified: "未核实" } },
         road: { label: "道路", options: { quiet: "安静", average: "一般", busy: "繁忙", unverified: "未核实" } },
@@ -632,10 +660,16 @@ export const messages = {
         cracks: { label: "裂缝", options: { none_visible: "无明显", cosmetic: "表面性疑似", needs_expert: "需要专业意见", unverified: "未核实" } },
         roof: { label: "屋顶与檐沟", options: { good: "良好", suspect: "可疑", aged: "明显老化", unverified: "未核实" } },
         windows: { label: "窗户", options: { modern_double: "现代双层", old_double: "旧双层", single: "单层", unverified: "未核实" } },
+        maintenance: { label: "垃圾与维护", options: { good: "良好", average: "一般", concern: "令人担忧", unverified: "未核实" } },
+        boiler: { label: "锅炉/热泵", options: { recent: "近期更新", older: "较旧", unclear: "不明", unverified: "未核实" } },
+        electrics: { label: "电箱与插座", options: { modern: "现代", older: "较旧", needs_check: "需要查", unverified: "未核实" } },
         berSeen: { label: "BER 证书已看", options: { yes: "是", no: "否" } },
         sqmChecked: { label: "面积已核对", options: { yes: "是", no: "否" } },
+        titleAsked: { label: "产权类型已问", options: { yes: "是", no: "否" } },
         planningChecked: { label: "规划图已核对", options: { yes: "是", no: "否" } },
-        secondViewing: { label: "第二次看房", options: { yes: "是", no: "否" } }
+        pprChecked: { label: "PPR 成交已看", options: { yes: "是", no: "否" } },
+        secondViewing: { label: "第二次看房", options: { yes: "是", no: "否" } },
+        surveyorNeed: { label: "Surveyor 需求", options: { not_needed: "暂不需要", required: "必须做", recommended: "建议做" } }
       }
     },
     rejectedReasons: {

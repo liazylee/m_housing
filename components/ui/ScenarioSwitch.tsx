@@ -1,21 +1,16 @@
 "use client";
 
 import { useT } from "@/components/i18n";
-import type { BuyerSetting } from "@/lib/types";
+import { Segmented } from "@/components/ui/Segmented";
+import type { BudgetScenarioKey, BuyerSetting } from "@/lib/types";
 
 export function ScenarioSwitch({ setting, onChange }: { setting: BuyerSetting; onChange: (setting: BuyerSetting) => void }) {
   const t = useT();
   return (
-    <div className="flex rounded-md border border-ink/10 bg-white p-1">
-      {setting.scenarios.map((scenario) => (
-        <button
-          key={scenario.key}
-          className={`rounded px-3 py-2 text-sm font-semibold ${setting.activeScenario === scenario.key ? "bg-moss text-white" : "text-ink/70"}`}
-          onClick={() => onChange({ ...setting, activeScenario: scenario.key })}
-        >
-          {t.scenarios[scenario.key]}
-        </button>
-      ))}
-    </div>
+    <Segmented
+      options={setting.scenarios.map((scenario) => ({ key: scenario.key, label: t.scenarios[scenario.key] }))}
+      value={setting.activeScenario}
+      onChange={(key) => onChange({ ...setting, activeScenario: key as BudgetScenarioKey })}
+    />
   );
 }

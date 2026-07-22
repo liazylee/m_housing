@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Save } from "lucide-react";
 import { useT } from "@/components/i18n";
+import { PprList } from "@/components/shared/PprList";
 import { Metric } from "@/components/ui/metrics";
 import { NumberField, Select } from "@/components/ui/fields";
 import { apiJson } from "@/lib/api";
@@ -123,10 +124,6 @@ export function StreetsTab({
               <Metric label={s.locationCommute} value={`${street.locationScore}/5 · ${street.commuteScore}/5`} />
               <Metric label={s.newBuildCompare} value={street.newBuildCompare} />
             </div>
-            <p className="mt-3 text-sm text-ink/70">{street.planningRiskDetail}</p>
-            <ul className="mt-3 space-y-1 text-sm text-ink/75">
-              {street.checklist.map((item) => <li key={item}>· {item}</li>)}
-            </ul>
           </article>
         ))}
         {!loading && streetPage.items.length === 0 && <div className="panel text-sm text-ink/70">{s.noStreets}</div>}
@@ -165,14 +162,8 @@ export function StreetsTab({
 
             <div className="mt-4 rounded-md bg-white p-3 text-sm">
               <h3 className="font-bold">{s.pprCompare}</h3>
-              <div className="mt-2 grid gap-2">
-                {selectedPpr.map((item) => (
-                  <div key={item.id} className="rounded-md border border-ink/10 p-2">
-                    <div className="font-semibold">{item.address}</div>
-                    <div className="text-ink/65">{item.date} · {money.format(item.price)} · {item.bedrooms} {s.beds}</div>
-                  </div>
-                ))}
-                {selectedPpr.length === 0 && <p className="text-ink/70">{s.noPpr}</p>}
+              <div className="mt-2">
+                <PprList items={selectedPpr} emptyText={s.noPpr} />
               </div>
             </div>
 

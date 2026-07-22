@@ -14,13 +14,17 @@ export function DashboardTab({
   budget,
   listings,
   lastBackupAt,
-  onNew
+  onNew,
+  onOpenShortlist,
+  onOpenFlags
 }: {
   setting: BuyerSetting;
   budget: BudgetResult;
   listings: EvaluatedListing[];
   lastBackupAt: string;
   onNew: () => void;
+  onOpenShortlist: () => void;
+  onOpenFlags: () => void;
 }) {
   const t = useT();
   const d = t.dashboard;
@@ -91,10 +95,14 @@ export function DashboardTab({
       <aside className="panel">
         <h2 className="text-xl font-bold">{d.recentStatus}</h2>
         <div className="mt-4 grid gap-3">
-          <Metric label={d.viewings} value={d.countListings(listings.length)} />
-          <Metric label={d.openFlags} value={d.countFlags(openFlags.length)} />
-          <Metric label={d.lastBackup} value={lastBackupAt ? new Date(lastBackupAt).toLocaleString() : d.neverBackedUp} />
+          <button type="button" className="text-left" onClick={onOpenShortlist}>
+            <Metric label={d.viewings} value={d.countListings(listings.length)} />
+          </button>
+          <button type="button" className="text-left" onClick={onOpenFlags}>
+            <Metric label={d.openFlags} value={d.countFlags(openFlags.length)} />
+          </button>
         </div>
+        <p className="mt-3 text-xs text-ink/60">{d.lastBackup}: {lastBackupAt ? new Date(lastBackupAt).toLocaleString() : d.neverBackedUp}</p>
       </aside>
     </section>
   );

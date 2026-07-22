@@ -3,24 +3,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle,
-  Archive,
   Calculator,
   Home,
   MapPinned,
   Settings,
-  Star,
   TrendingUp
 } from "lucide-react";
 import { I18nContext } from "@/components/i18n";
 import { DashboardTab } from "@/components/tabs/DashboardTab";
 import { MarketTab } from "@/components/tabs/MarketTab";
+import { SettingsTab, type SettingsView } from "@/components/tabs/SettingsTab";
 import { StreetsTab } from "@/components/tabs/StreetsTab";
-import { DataPanel } from "@/components/tabs/settings/DataPanel";
-import { SettingsPanel } from "@/components/tabs/settings/SettingsPanel";
-import { Flags } from "@/components/tabs/viewing/Flags";
-import { ListingEditor } from "@/components/tabs/viewing/ListingEditor";
-import { Watchlist } from "@/components/tabs/viewing/Watchlist";
+import { ViewingTab, type ViewingView } from "@/components/tabs/ViewingTab";
 import { ScenarioSwitch } from "@/components/ui/ScenarioSwitch";
 import { apiJson, updateSetting } from "@/lib/api";
 import { messages, type Lang } from "@/lib/i18n";
@@ -37,21 +31,20 @@ import type {
 } from "@/lib/types";
 import { activeScenario, calculateBudget, evaluateListing } from "@/lib/valuation";
 
-type Tab = "dashboard" | "streets" | "market" | "listing" | "flags" | "watchlist" | "settings" | "data";
+type Tab = "dashboard" | "listing" | "streets" | "market" | "settings";
 
 const tabs: Array<{ key: Tab; icon: React.ReactNode }> = [
   { key: "dashboard", icon: <Home size={18} /> },
+  { key: "listing", icon: <Calculator size={18} /> },
   { key: "streets", icon: <MapPinned size={18} /> },
   { key: "market", icon: <TrendingUp size={18} /> },
-  { key: "listing", icon: <Calculator size={18} /> },
-  { key: "flags", icon: <AlertTriangle size={18} /> },
-  { key: "watchlist", icon: <Star size={18} /> },
-  { key: "settings", icon: <Settings size={18} /> },
-  { key: "data", icon: <Archive size={18} /> }
+  { key: "settings", icon: <Settings size={18} /> }
 ];
 
 export default function Page() {
   const [tab, setTab] = useState<Tab>("dashboard");
+  const [viewingView, setViewingView] = useState<ViewingView>("record");
+  const [settingsView, setSettingsView] = useState<SettingsView>("rules");
   const [lang, setLang] = useState<Lang>("en");
   const [draft, setDraft] = useState<Listing | null>(null);
   const [streetFilter, setStreetFilter] = useState({ region: "All", grade: "C", beds: "3", maxBudget: "320000" });
@@ -125,6 +118,14 @@ export default function Page() {
   // Invalidate every cached collection; mirrors the old full reload after a write.
   function refresh() {
     return queryClient.invalidateQueries();
+  }
+
+  // Single entry point for cross-tab jumps into the viewing editor, so both
+  // the tab and its sub-view land deterministically.
+  function openListingRecord(next?: Listing) {
+    if (next) setDraft(next);
+    setViewingView("record");
+    setTab("listing");
   }
 
   async function persistListing(listing: Listing) {
@@ -211,7 +212,7 @@ export default function Page() {
         </div>
       </header>
 
-      <nav className="grid grid-cols-4 gap-2 rounded-lg bg-paper/95 p-2 shadow-sm sm:grid-cols-8">
+      <nav className="grid grid-cols-5 gap-2 rounded-lg bg-paper/95 p-2 shadow-sm">
         {tabs.map((item) => (
           <button
             key={item.key}
@@ -238,10 +239,31 @@ export default function Page() {
           budget={dashboardBudget}
           listings={evaluations}
           lastBackupAt={lastBackupAt}
-          onNew={() => {
-            setDraft(emptyListing());
+          onNew={() => openListingRecord(emptyListing())}
+          onOpenShortlist={() => {
+            setViewingView("shortlist");
             setTab("listing");
           }}
+          onOpenFlags={() => {
+            setViewingView("flags");
+            setTab("listing");
+          }}
+        />
+      )}
+      {tab === "listing" && (
+        <ViewingTab
+          view={viewingView}
+          onViewChange={setViewingView}
+          draft={draft}
+          setDraft={setDraft}
+          draftStreet={draftStreet}
+          streetsReady={streetsReady}
+          ppr={ppr}
+          draftEvaluation={draftEvaluation}
+          evaluations={evaluations}
+          onSaveListing={persistListing}
+          onDeleteListing={removeListing}
+          onFresh={() => setDraft(emptyListing())}
         />
       )}
       {tab === "streets" && (
@@ -249,44 +271,23 @@ export default function Page() {
           filter={streetFilter}
           setFilter={setStreetFilter}
           onSaveStreet={persistStreet}
-          onPick={(streetKey) => {
-            setDraft({ ...draft, streetKey });
-            setTab("listing");
-          }}
+          onPick={(streetKey) => openListingRecord({ ...draft, streetKey })}
         />
       )}
       {tab === "market" && <MarketTab setting={setting} />}
-      {tab === "listing" && (
-        <ListingEditor
-          draft={draft}
-          setDraft={setDraft}
-          street={draftStreet}
-          streetsReady={streetsReady}
-          ppr={ppr}
-          evaluation={draftEvaluation}
-          onSave={persistListing}
-          onDelete={removeListing}
-          onFresh={() => setDraft(emptyListing())}
-        />
-      )}
-      {tab === "flags" && <Flags evaluations={evaluations} onStatusChange={persistListing} />}
-      {tab === "watchlist" && <Watchlist evaluations={evaluations} streetsReady={streetsReady} onEdit={(listing) => { setDraft(listing); setTab("listing"); }} />}
       {tab === "settings" && (
-        <SettingsPanel
+        <SettingsTab
+          view={settingsView}
+          onViewChange={setSettingsView}
           setting={setting}
           params={params}
-          onSaveSetting={async (next) => updateSetting(next, setSetting)}
-          onSaveParams={async (next) => {
-            await apiJson<GeneralParams>("/api/params", {
+          onSaveSetting={(next) => void updateSetting(next, setSetting)}
+          onSaveParams={(next) => {
+            void apiJson<GeneralParams>("/api/params", {
               method: "PUT",
               body: JSON.stringify(next)
-            });
-            setParams(next);
+            }).then(() => setParams(next));
           }}
-        />
-      )}
-      {tab === "data" && (
-        <DataPanel
           listings={listings}
           lastBackupAt={lastBackupAt}
           onRefresh={refresh}

@@ -1,0 +1,44 @@
+"use client";
+
+import { useT } from "@/components/i18n";
+import { money } from "@/lib/format";
+import type { PprComparable } from "@/lib/types";
+
+// The one PPR rendering used everywhere: street detail and the viewing aside
+// use the "card" variant, the market browser uses the denser "row" variant.
+export function PprList({
+  items,
+  variant = "card",
+  warning,
+  note,
+  emptyText
+}: {
+  items: PprComparable[];
+  variant?: "card" | "row";
+  warning?: string;
+  note?: string;
+  emptyText?: string;
+}) {
+  const t = useT();
+  return (
+    <div className="grid gap-2">
+      {warning && <p className="rounded-md bg-clay/15 p-2 text-sm text-clay">{warning}</p>}
+      {note && <p className="text-sm text-ink/60">{note}</p>}
+      {items.map((item) =>
+        variant === "row" ? (
+          <div key={item.id} className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-ink/10 bg-white p-2 text-sm">
+            <span className="min-w-0 flex-1 truncate font-semibold">{item.address}</span>
+            <span className="text-ink/65">{item.date}</span>
+            <span className="font-bold">{money.format(item.price)}</span>
+          </div>
+        ) : (
+          <div key={item.id} className="rounded-md border border-ink/10 bg-white p-3 text-sm">
+            <div className="font-semibold">{item.address}</div>
+            <div className="text-ink/65">{item.date} · {money.format(item.price)} · {item.bedrooms} {t.listing.beds}</div>
+          </div>
+        )
+      )}
+      {items.length === 0 && emptyText && <p className="text-sm text-ink/70">{emptyText}</p>}
+    </div>
+  );
+}

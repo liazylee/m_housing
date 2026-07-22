@@ -2,11 +2,10 @@
 
 import { useT } from "@/components/i18n";
 import { NumberField, Select } from "@/components/ui/fields";
-import { saveScenario } from "@/lib/api";
 import { normalizedWeights } from "@/lib/valuation";
 import type { BuyerSetting, GeneralParams } from "@/lib/types";
 
-export function SettingsPanel({
+export function RulesPanel({
   setting,
   params,
   onSaveSetting,
@@ -21,7 +20,7 @@ export function SettingsPanel({
   const c = t.settings;
   const weights = normalizedWeights(setting.preferences);
   return (
-    <section className="grid gap-4 lg:grid-cols-2">
+    <div className="grid gap-4 lg:grid-cols-2">
       <div className="panel grid gap-3">
         <h2 className="text-xl font-bold">{c.preferenceSliders}</h2>
         {Object.entries(setting.preferences).map(([key, value]) => (
@@ -48,20 +47,6 @@ export function SettingsPanel({
         <NumberField label={c.probeDiscount} value={String(params.probePriceDiscount)} onChange={(value) => onSaveParams({ ...params, probePriceDiscount: Number(value || 0) })} />
         <NumberField label={c.maxElasticity} value={String(params.maxPriceElasticity)} onChange={(value) => onSaveParams({ ...params, maxPriceElasticity: Number(value || 0) })} />
       </div>
-      <div className="panel grid gap-3 lg:col-span-2">
-        <h2 className="text-xl font-bold">{c.scenariosTitle}</h2>
-        <div className="grid gap-3 lg:grid-cols-3">
-          {setting.scenarios.map((scenario) => (
-            <div key={scenario.key} className="rounded-md border border-ink/10 bg-white p-3">
-              <h3 className="font-bold">{t.scenarios[scenario.key]}</h3>
-              <NumberField label={c.aip} value={String(scenario.aipLoan)} onChange={(value) => saveScenario(setting, scenario.key, { aipLoan: Number(value || 0) }, onSaveSetting)} />
-              <NumberField label={c.savings} value={String(scenario.savings)} onChange={(value) => saveScenario(setting, scenario.key, { savings: Number(value || 0) }, onSaveSetting)} />
-              <NumberField label={c.cashBuffer} value={String(scenario.targetCashBuffer)} onChange={(value) => saveScenario(setting, scenario.key, { targetCashBuffer: Number(value || 0) }, onSaveSetting)} />
-              <NumberField label={c.stretchAmount} value={String(scenario.stretchAmount)} onChange={(value) => saveScenario(setting, scenario.key, { stretchAmount: Number(value || 0) }, onSaveSetting)} />
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
+    </div>
   );
 }
