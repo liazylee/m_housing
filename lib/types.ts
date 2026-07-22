@@ -226,6 +226,12 @@ export interface PprStatsResult {
   years: PprYearlyStat[];
 }
 
+// Client-side view models shared by the UI components.
+export type StreetListResult = { items: StreetProfile[]; total: number; page: number; pageSize: number };
+export type PprListResult = { items: PprComparable[]; total: number; page: number; pageSize: number };
+export type StreetLookupItem = { selectKey: string; name: string; region: string };
+export type EvaluatedListing = { listing: Listing; street?: StreetProfile; evaluation: ListingEvaluation | null };
+
 export interface AppBackup {
   exportedAt: string;
   buyerSetting: BuyerSetting;

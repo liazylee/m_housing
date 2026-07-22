@@ -1,15 +1,16 @@
 import type { Config } from "tailwindcss";
+import { palette } from "./lib/palette";
 
 const config: Config = {
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./lib/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        ink: "#18211f",
-        moss: "#2d5a4f",
-        clay: "#b65f3b",
-        oat: "#f4efe6",
-        paper: "#fffaf2"
+        ink: palette.ink,
+        moss: palette.moss,
+        clay: palette.clay,
+        oat: palette.oat,
+        paper: palette.paper
       }
     }
   },

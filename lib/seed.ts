@@ -132,6 +132,48 @@ export const emptyListing = (): Listing => {
   };
 };
 
+export function emptyStreet(): StreetProfile {
+  const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID().slice(0, 8) : String(Date.now());
+  return {
+    selectKey: `new-street-${id}`,
+    name: "",
+    region: "Other",
+    streetGrade: "C",
+    locationScore: 3,
+    commuteScore: 3,
+    commuteMinutes: 15,
+    typicalBuildEra: ["Mixed"],
+    typicalBER: ["Mixed"],
+    typicalGarden: "Mixed",
+    bed3Low: 0,
+    bed3High: 0,
+    bed4Low: 0,
+    bed4High: 0,
+    bed3RefSqm: 95,
+    bed4RefSqm: 120,
+    newBuildCompare: "Medium",
+    planningRisk: ["None Known"],
+    planningRiskDetail: "",
+    evidenceStrength: "Low",
+    buyerNotes: "",
+    lastReviewedAt: new Date().toISOString().slice(0, 10),
+    checklist: []
+  };
+}
+
+export function emptyPpr(streetKey: string): PprComparable {
+  const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now());
+  return {
+    id: `ppr-${id}`,
+    streetKey,
+    address: "",
+    date: new Date().toISOString().slice(0, 10),
+    price: 0,
+    bedrooms: "unknown",
+    notes: ""
+  };
+}
+
 function scenario(
   key: "conservative" | "base" | "stretch",
   name: string,
