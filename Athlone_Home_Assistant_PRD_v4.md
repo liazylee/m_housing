@@ -811,7 +811,7 @@ export interface Listing {
 - 机器学习定价；
 - 自动判断犯罪、阶层或邻里质量；
 - 取代 surveyor、valuer、solicitor 或 lender；
-- 多账号协作与云端同步。
+- 云端同步（多账号登录已于 2026-07 实现：邀请码注册，看房记录与预算设置每人私有，街道档案 / PPR / 行情全员共享，详见 docs/ARCHITECTURE.md）。
 
 关键提示必须在产品内主动呈现：
 

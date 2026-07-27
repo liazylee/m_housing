@@ -18,7 +18,15 @@
 - `TanStack Query`：客户端数据获取与缓存，按模块懒加载。
 - `Tailwind CSS`：移动端优先的 UI 样式。
 - `better-sqlite3 + SQLite`：服务端本地数据库。
+- `next-auth v5 (Auth.js) + bcryptjs`：邮箱密码登录（JWT session）与邀请码注册。
 - `ESLint + TypeScript`：静态检查。
+
+必需环境变量（见 `.env.example`，本地放 `.env.local`）：
+
+```bash
+AUTH_SECRET=...        # Auth.js 会话签名密钥（openssl rand -base64 32）
+AUTH_INVITE_CODE=...   # 注册邀请码；留空时注册关闭
+```
 
 默认 SQLite 文件：
 
@@ -173,6 +181,15 @@ docs/
 5. 页面通过 TanStack Query 分别调用 `/api/settings`、`/api/params`、`/api/listings`、`/api/last-backup` 懒加载各模块数据；街道与 PPR 不再整表下载，而是根据"看房记录 + 当前草稿"用到的街道键，按需调用 `/api/streets?keys=...` 和 `/api/ppr?streetKeys=...`。
 6. 每条 listing 在页面中通过 `evaluateListing()` 实时生成展示结果；街道档案缺失的 listing 显示"街道档案缺失"，不再退回到任意街道估价。
 
+### 登录与多用户
+
+- 根目录 `proxy.ts`（Next 16 的 middleware 替代）守卫所有路由：未登录访问页面重定向 `/login`，访问 `/api/*` 返回 JSON 401。公开例外：`/login`、`/register`、`/api/auth/*`、`/api/register` 和 PWA 壳资源（manifest/sw/icon）。
+- 认证配置拆两层：`auth.config.ts`（无 DB，供 proxy 打包）+ `auth.ts`（Credentials `authorize` 查库比对 bcrypt 哈希）。JWT session，`user.id`/`role` 写进 token。**`proxy.ts` 不得 import `lib/db.ts`**（native 模块不能进 proxy bundle）。
+- 注册走 `POST /api/register`（非 Auth.js）：校验 `AUTH_INVITE_CODE`（timingSafeEqual）、邮箱唯一、密码 ≥8 位。第一个注册账号 `role='owner'`，其余 `member`。
+- 数据归属：`listings`、`buyerSetting`、`generalParams`、`lastBackupAt` 每用户私有（`listings.user_id` 列 + `user_meta` 表）；`streets`、`ppr`、`ppr_national`、`cso_series` 全员共享。
+- 存量迁移：`lib/db.ts` 启动时做幂等列迁移（`listings.user_id`，`''` 表示未认领），`claimLegacyData()` 在启动和 owner 注册时把未认领 listings 和 meta 里的旧设置移交 owner。
+- 私有路由（listings/settings/params/backup/last-backup）在 handler 里经 `lib/auth-helpers.ts` 的 `currentUserId()` 二次校验（含用户已删除检查）；共享路由只依赖 proxy 守卫。
+
 ## 6. SQLite 数据结构
 
 SQLite 表在 `lib/db.ts` 中创建。
@@ -203,6 +220,27 @@ create table listings (
   offer_status text not null,
   visit_date text not null,
   data text not null
+  -- 另有幂等迁移追加的 user_id text not null default ''（'' = 未认领的旧数据）
+);
+
+-- 登录账号（Auth.js Credentials）。密码只存 bcrypt 哈希；
+-- 第一个注册账号是 owner，自动认领所有登录功能上线前的数据。
+create table users (
+  id text primary key,
+  email text not null unique collate nocase,
+  password_hash text not null,
+  name text not null default '',
+  role text not null default 'member',
+  created_at text not null
+);
+
+-- meta 的每用户版本：buyerSetting / generalParams / lastBackupAt。
+-- 全局键（seeded、streetCatalogVersion、csoMeta…）仍在 meta。
+create table user_meta (
+  user_id text not null,
+  key text not null,
+  value text not null,
+  primary key (user_id, key)
 );
 
 -- 全国 PPR 轻量统计表：无地址、无街道匹配，仅供行情统计。
@@ -234,9 +272,13 @@ create table cso_series (
 
 ## 7. API
 
+除 `/api/auth/*` 与 `/api/register` 外，所有接口都要求登录（`proxy.ts` 对未登录请求直接返回 401）。listings/settings/params/backup/last-backup 按当前登录用户读写；streets/ppr/market/lookup/scrape 为全员共享。
+
 当前接口：
 
-- `GET /api/settings`：读取买家设置。
+- `GET/POST /api/auth/[...nextauth]`：Auth.js 内置端点（登录 callback、session、csrf、signout）。
+- `POST /api/register`：邀请码注册。`{name,email,password,inviteCode}`；403 邀请码错误 / 409 邮箱已存在 / 400 校验失败。
+- `GET /api/settings`：读取当前用户的买家设置。
 - `PUT /api/settings`：保存买家设置。
 - `GET /api/params`：读取估价参数。
 - `PUT /api/params`：保存估价参数。
@@ -259,9 +301,9 @@ create table cso_series (
 - `GET /api/lookup/regions`：去重后的 region 列表。
 - `GET /api/lookup/street-grades`：街道评级枚举 `["S","A","B","C","Watch"]`。
 - `POST /api/scrape`：Daft.ie 单房源解析辅助。请求体传 `{url}`（仅接受 daft.ie 域名，服务端带浏览器 UA 抓取）或 `{html}`（用户从自己浏览器粘贴的页面源码，绕过 Daft 对服务端抓取的 Cloudflare 拦截）；解析页面内嵌的 `__NEXT_DATA__` JSON，返回 `address/listingPrice/bedrooms/bathrooms/propertyType/sqm/ber/description` 中能识别到的部分字段（面积按 ft² 自动换算 m²，BER/房型映射到表单选项值）。仅用于看房录入时手动预填单个房源，不是爬虫。
-- `GET /api/last-backup`：读取上次备份时间 `{ lastBackupAt }`。
-- `GET /api/backup`：导出完整 JSON。
-- `POST /api/backup`：按 `merge` 或 `replace` 导入完整 JSON。
+- `GET /api/last-backup`：读取当前用户的上次备份时间 `{ lastBackupAt }`。
+- `GET /api/backup`：导出 JSON = 当前用户的私有数据（设置 + 看房记录）+ 完整共享 streets/ppr（让备份文件自包含）。
+- `POST /api/backup`：按 `merge` 或 `replace` 导入。私有部分写入当前用户；streets/ppr 一律合并 upsert；`replace` 只清空当前用户自己的 listings，不动共享表；导入的 listing id 若已属于其他用户则换新 UUID，不会抢占。
 
 分页/排序/搜索约定：`pageSize` 默认 20、上限 100（streets 沿用旧默认 10、上限 50）；`q=` 模糊搜索另接受 `limit=`（默认 10，自动补全场景用），适用于 `/api/streets?q=`、`/api/ppr?q=`、`/api/ppr?streetKey=`、`/api/lookup/streets?q=`；`order` 取 `asc`/`desc`，默认 `desc`；带 `search` 时用与 `q=` 相同的模糊评分，再在结果内分页。无参数的完整数组响应仅保留向后兼容；UI 已改为按需加载：街道/PPR 用 `keys=`/`streetKeys=` 批量取需要的行，数据页的总数用 `page=1&pageSize=1` 信封的 `total` 字段。
 

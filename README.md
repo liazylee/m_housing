@@ -8,6 +8,7 @@
 
 ```bash
 npm install
+cp .env.example .env.local   # 填入 AUTH_SECRET（openssl rand -base64 32）和 AUTH_INVITE_CODE
 npm run dev
 ```
 
@@ -16,6 +17,8 @@ npm run dev
 ```text
 http://localhost:3000
 ```
+
+首次使用先在 `/register` 用邀请码注册。**第一个注册的账号是 owner**，会自动接管登录功能上线前的全部数据；之后的账号各自拥有独立的看房记录和预算设置，街道档案 / PPR / 行情数据全员共享。
 
 生产构建：
 
@@ -64,12 +67,13 @@ data/athlone-home-assistant.sqlite
 
 主要表：
 
-- `meta`：全局设置、估价参数、最近备份时间。
-- `listings`：看房记录。
-- `streets`：街道档案。
-- `ppr`：PPR 可比成交样本。
+- `users` / `user_meta`：登录账号，以及每用户的预算设置、估价参数和最近备份时间。
+- `meta`：全局键（seed 标记、CSO 缓存元数据等）。
+- `listings`：看房记录（每用户私有，`user_id` 列区分）。
+- `streets`：街道档案（全员共享）。
+- `ppr`：PPR 可比成交样本（全员共享）。
 
-页面通过 `/api/state`、`/api/listings`、`/api/streets`、`/api/ppr`、`/api/settings`、`/api/params` 和 `/api/backup` 读写数据。请使用数据页定期导出 JSON 备份。
+页面通过 `/api/listings`、`/api/streets`、`/api/ppr`、`/api/settings`、`/api/params` 和 `/api/backup` 读写数据（全部需要登录）。请使用数据页定期导出 JSON 备份；备份包含你自己的私有数据和共享的街道/PPR。
 
 ## 核心逻辑
 
@@ -108,7 +112,7 @@ data/athlone-home-assistant.sqlite
 - [lib/types.ts](/home/stanley/jobs/m_housing/lib/types.ts)：数据模型。
 - [lib/seed.ts](/home/stanley/jobs/m_housing/lib/seed.ts)：默认配置和样例数据。
 - [lib/valuation.ts](/home/stanley/jobs/m_housing/lib/valuation.ts)：预算、估价、评分、红旗和结论。
-- [lib/sqlite.ts](/home/stanley/jobs/m_housing/lib/sqlite.ts)：SQLite schema、seed、CRUD 和备份。
+- [lib/db.ts](/home/stanley/jobs/m_housing/lib/db.ts)：SQLite 连接、schema 与迁移。
 - [lib/backup.ts](/home/stanley/jobs/m_housing/lib/backup.ts)：客户端 JSON 备份 helper。
 
 ## 专业提示

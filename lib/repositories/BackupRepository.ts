@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { sqlite, setMeta } from "../db";
 import type { AppBackup } from "../types";
 import { getBuyerSetting, getGeneralParams, saveBuyerSetting, saveGeneralParams, setLastBackupAt } from "./SettingsRepository";
@@ -36,7 +37,14 @@ export function importBackupData(userId: string, backup: AppBackup, mode: "repla
     }
     backup.streets.forEach((street) => upsertStreet(street));
     (backup.ppr ?? []).forEach((item) => upsertPpr(item));
-    (backup.listings ?? []).forEach((listing) => upsertListing(userId, listing));
+    const ownerOf = sqlite.prepare("select user_id from listings where id = ?");
+    (backup.listings ?? []).forEach((listing) => {
+      // An id already owned by another user gets a fresh id instead of being
+      // dropped by the ownership-guarded upsert (or stealing the row).
+      const existing = ownerOf.get(listing.id) as { user_id: string } | undefined;
+      const item = existing && existing.user_id !== userId ? { ...listing, id: randomUUID() } : listing;
+      upsertListing(userId, item);
+    });
     setLastBackupAt(userId, importedAt);
     setMeta("seeded", true);
   });
