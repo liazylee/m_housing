@@ -199,6 +199,14 @@ export interface CsoMeta {
   areas: CsoAreaOption[];
 }
 
+// Bookkeeping for the last successful in-app PPR refresh (meta key
+// "pprRefreshMeta"); powers the refresh TTL and the market tab display.
+export interface PprRefreshMeta {
+  updatedAt: string;
+  months: string[];
+  nationalRows: number;
+}
+
 // What the market tab and valuation read: series for ONE selected area plus
 // the RPPI deflator. Assembled from the cso_series cache; updatedAt is null
 // when no CSO data has been cached yet.
@@ -230,6 +238,8 @@ export interface PprStatsResult {
   scope: string;
   latestDate: string | null;
   years: PprYearlyStat[];
+  // Last successful in-app PPR refresh; null before the first one.
+  refreshedAt?: string | null;
 }
 
 // A shared point of interest (campus, workplace, school...) that street

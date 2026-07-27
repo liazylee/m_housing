@@ -36,11 +36,21 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
   });
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState("");
+  const [refreshInfo, setRefreshInfo] = useState("");
   async function refreshCso() {
     setRefreshing(true);
     setRefreshError("");
+    setRefreshInfo("");
     try {
-      const data = await apiJson<MarketSnapshot>(`/api/market?area=${encodeURIComponent(csoArea)}`, { method: "POST" });
+      const data = await apiJson<MarketSnapshot & { refreshStatus?: "refreshed" | "fresh" | "inProgress" }>(
+        `/api/market?area=${encodeURIComponent(csoArea)}`,
+        { method: "POST" }
+      );
+      if (data.refreshStatus === "fresh" && data.updatedAt) {
+        setRefreshInfo(m.refreshFresh(new Date(data.updatedAt).toLocaleString()));
+      } else if (data.refreshStatus === "inProgress") {
+        setRefreshInfo(m.refreshInProgress);
+      }
       queryClient.setQueryData(["market", csoArea], data);
       await queryClient.invalidateQueries({ queryKey: ["market"] });
     } catch {
@@ -65,8 +75,19 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
     setPprRefreshMessage("");
     setPprRefreshError("");
     try {
-      const summary = await apiJson<{ months: string[]; nationalRows: number }>("/api/ppr/refresh", { method: "POST" });
-      setPprRefreshMessage(m.pprRefreshDone(summary.nationalRows, summary.months.join(", ")));
+      const result = await apiJson<{
+        status: "refreshed" | "fresh" | "inProgress";
+        updatedAt: string | null;
+        months?: string[];
+        nationalRows?: number;
+      }>("/api/ppr/refresh", { method: "POST" });
+      if (result.status === "refreshed") {
+        setPprRefreshMessage(m.pprRefreshDone(result.nationalRows ?? 0, (result.months ?? []).join(", ")));
+      } else if (result.status === "fresh" && result.updatedAt) {
+        setPprRefreshMessage(m.refreshFresh(new Date(result.updatedAt).toLocaleString()));
+      } else if (result.status === "inProgress") {
+        setPprRefreshMessage(m.refreshInProgress);
+      }
       await queryClient.invalidateQueries();
     } catch {
       setPprRefreshError(m.pprRefreshFailed);
@@ -128,6 +149,7 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
                 <RefreshCw size={16} /> {refreshing ? m.refreshing : m.refresh}
               </button>
               {market?.updatedAt && <p className="mt-1 text-xs text-ink/50">{m.updatedAt(new Date(market.updatedAt).toLocaleString())}</p>}
+              {refreshInfo && <p className="mt-1 text-xs text-ink/50">{refreshInfo}</p>}
               {refreshError && <p className="mt-1 text-sm text-clay">{refreshError}</p>}
             </div>
           </div>
@@ -168,9 +190,14 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
           </div>
           <div className="flex flex-wrap items-end gap-2">
             <Select label={m.scopeLabel} value={scope} options={scopeOptions} labels={scopeLabels} onChange={setScope} />
-            <button className="btn" onClick={() => void refreshPpr()} disabled={refreshingPpr}>
-              <RefreshCw size={16} /> {refreshingPpr ? m.refreshingPpr : m.refreshPpr}
-            </button>
+            <div className="text-right">
+              <button className="btn" onClick={() => void refreshPpr()} disabled={refreshingPpr}>
+                <RefreshCw size={16} /> {refreshingPpr ? m.refreshingPpr : m.refreshPpr}
+              </button>
+              {statsQuery.data?.refreshedAt && (
+                <p className="mt-1 text-xs text-ink/50">{m.updatedAt(new Date(statsQuery.data.refreshedAt).toLocaleString())}</p>
+              )}
+            </div>
           </div>
         </div>
         {years.length > 0 && (

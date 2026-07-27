@@ -3,6 +3,10 @@ import "server-only";
 import type { CsoAreaOption, MarketSnapshot } from "../types";
 import { ensureSeeded } from "../repositories/bootstrap";
 import { getCsoMeta, getSeriesPoints, replaceCsoData, type CsoSeriesRow } from "../repositories/MarketRepository";
+import { tryRunExclusive } from "../refreshLock";
+
+// CSO publishes monthly; one external fetch per day serves every user.
+const CSO_REFRESH_TTL_MS = 24 * 3600_000;
 
 // CSO PxStat integration: fetch two official tables, cache EVERY Eircode
 // area's median series plus every RPPI region, all in SQLite. Refresh is
@@ -93,6 +97,27 @@ export function getMarketSnapshot(area?: string): MarketSnapshot {
     medianExisting: getSeriesPoints("median_existing", valid),
     rppiMidlandHouses: getSeriesPoints("rppi", rppiDeflatorRegion)
   };
+}
+
+export type CsoRefreshResult = {
+  status: "refreshed" | "fresh" | "inProgress";
+  snapshot: MarketSnapshot;
+};
+
+// TTL + lock wrapper: N users clicking refresh cost at most one CSO fetch per
+// TTL window; a second concurrent click gets "inProgress" instead of racing
+// the wholesale cso_series rewrite. `force` bypasses the TTL, never the lock.
+export async function refreshMarketDataThrottled(area?: string, force = false): Promise<CsoRefreshResult> {
+  ensureSeeded();
+  if (!force) {
+    const meta = getCsoMeta();
+    if (meta && Date.now() - Date.parse(meta.updatedAt) < CSO_REFRESH_TTL_MS) {
+      return { status: "fresh", snapshot: getMarketSnapshot(area) };
+    }
+  }
+  const running = tryRunExclusive("cso", () => refreshMarketData(area));
+  if (!running) return { status: "inProgress", snapshot: getMarketSnapshot(area) };
+  return { status: "refreshed", snapshot: await running };
 }
 
 export async function refreshMarketData(area?: string): Promise<MarketSnapshot> {

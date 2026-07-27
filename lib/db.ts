@@ -3,12 +3,12 @@ import "server-only";
 import Database from "better-sqlite3";
 import path from "node:path";
 import fs from "node:fs";
-import type { BuyerSetting, CsoMeta, GeneralParams } from "./types";
+import type { BuyerSetting, CsoMeta, GeneralParams, PprRefreshMeta } from "./types";
 
 // SQLite layer: connection, schema, indexes, transactions and low-level
 // meta key/value helpers. No entity business logic lives here.
 
-export type JsonValue = BuyerSetting | CsoMeta | GeneralParams | string | boolean;
+export type JsonValue = BuyerSetting | CsoMeta | GeneralParams | PprRefreshMeta | string | boolean;
 
 const dbPath = process.env.SQLITE_DB_PATH ?? path.join(process.cwd(), "data", "athlone-home-assistant.sqlite");
 
