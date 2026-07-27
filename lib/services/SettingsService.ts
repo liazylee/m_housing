@@ -4,27 +4,27 @@ import type { BuyerSetting, GeneralParams } from "../types";
 import { ensureSeeded } from "../repositories/bootstrap";
 import * as SettingsRepository from "../repositories/SettingsRepository";
 
-export function getBuyerSetting(): BuyerSetting {
+export function getBuyerSetting(userId: string): BuyerSetting {
   ensureSeeded();
-  return SettingsRepository.getBuyerSetting();
+  return SettingsRepository.getBuyerSetting(userId);
 }
 
-export function saveBuyerSetting(setting: BuyerSetting) {
+export function saveBuyerSetting(userId: string, setting: BuyerSetting) {
   ensureSeeded();
-  SettingsRepository.saveBuyerSetting(setting);
+  SettingsRepository.saveBuyerSetting(userId, setting);
 }
 
-export function getGeneralParams(): GeneralParams {
+export function getGeneralParams(userId: string): GeneralParams {
   ensureSeeded();
-  return SettingsRepository.getGeneralParams();
+  return SettingsRepository.getGeneralParams(userId);
 }
 
-export function saveGeneralParams(params: GeneralParams) {
+export function saveGeneralParams(userId: string, params: GeneralParams) {
   ensureSeeded();
-  SettingsRepository.saveGeneralParams(params);
+  SettingsRepository.saveGeneralParams(userId, params);
 }
 
-export function getLastBackupAt(): string {
+export function getLastBackupAt(userId: string): string {
   ensureSeeded();
-  return SettingsRepository.getLastBackupAt();
+  return SettingsRepository.getLastBackupAt(userId);
 }

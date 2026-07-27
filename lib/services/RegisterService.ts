@@ -2,6 +2,7 @@ import "server-only";
 
 import { timingSafeEqual } from "node:crypto";
 import { hash } from "bcryptjs";
+import { claimLegacyData } from "../db";
 import { ensureSeeded } from "../repositories/bootstrap";
 import { createUser, findUserByEmail } from "../repositories/UserRepository";
 
@@ -36,6 +37,9 @@ export async function registerUser(input: {
   if (password.length < 8) return { ok: false, code: "password_short" };
   if (findUserByEmail(email)) return { ok: false, code: "email_taken" };
   const passwordHash = await hash(password, 10);
-  createUser({ email, passwordHash, name });
+  const user = createUser({ email, passwordHash, name });
+  // The first account (owner) immediately claims all pre-auth data, so the
+  // original single-user data is visible right after registration.
+  if (user.role === "owner") claimLegacyData();
   return { ok: true };
 }

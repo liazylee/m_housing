@@ -1,32 +1,32 @@
 import "server-only";
 
-import { getMeta, setMeta } from "../db";
+import { getUserMeta, setUserMeta } from "../db";
 import type { BuyerSetting, GeneralParams } from "../types";
 import { defaultBuyerSetting, defaultGeneralParams } from "../seed";
 
 // Persistence for buyer settings, general params and backup bookkeeping.
-// These live in the meta key/value table. No business logic.
+// These live in the per-user user_meta table. No business logic.
 
-export function getBuyerSetting(): BuyerSetting {
-  return getMeta<BuyerSetting>("buyerSetting") ?? defaultBuyerSetting;
+export function getBuyerSetting(userId: string): BuyerSetting {
+  return getUserMeta<BuyerSetting>(userId, "buyerSetting") ?? defaultBuyerSetting;
 }
 
-export function saveBuyerSetting(setting: BuyerSetting) {
-  setMeta("buyerSetting", setting);
+export function saveBuyerSetting(userId: string, setting: BuyerSetting) {
+  setUserMeta(userId, "buyerSetting", setting);
 }
 
-export function getGeneralParams(): GeneralParams {
-  return getMeta<GeneralParams>("generalParams") ?? defaultGeneralParams;
+export function getGeneralParams(userId: string): GeneralParams {
+  return getUserMeta<GeneralParams>(userId, "generalParams") ?? defaultGeneralParams;
 }
 
-export function saveGeneralParams(params: GeneralParams) {
-  setMeta("generalParams", params);
+export function saveGeneralParams(userId: string, params: GeneralParams) {
+  setUserMeta(userId, "generalParams", params);
 }
 
-export function getLastBackupAt(): string {
-  return getMeta<string>("lastBackupAt") ?? "";
+export function getLastBackupAt(userId: string): string {
+  return getUserMeta<string>(userId, "lastBackupAt") ?? "";
 }
 
-export function setLastBackupAt(value: string) {
-  setMeta("lastBackupAt", value);
+export function setLastBackupAt(userId: string, value: string) {
+  setUserMeta(userId, "lastBackupAt", value);
 }

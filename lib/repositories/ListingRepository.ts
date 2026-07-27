@@ -28,15 +28,15 @@ const listingSortColumns: Record<string, string> = {
   createdAt: "json_extract(data, '$.createdAt')"
 };
 
-export function getListings(): Listing[] {
-  const rows = sqlite.prepare("select data from listings order by visit_date desc").all() as Array<{ data: string }>;
+export function getListings(userId: string): Listing[] {
+  const rows = sqlite.prepare("select data from listings where user_id = ? order by visit_date desc").all(userId) as Array<{ data: string }>;
   return rows.map((row) => JSON.parse(row.data) as Listing);
 }
 
-export function listListings(filters: ListingListFilters): Paged<Listing> {
+export function listListings(userId: string, filters: ListingListFilters): Paged<Listing> {
   const { page, pageSize, offset } = clampPage(filters.page, filters.pageSize, 20, 100);
-  const where: string[] = [];
-  const params: Array<string | number> = [];
+  const where: string[] = ["user_id = ?"];
+  const params: Array<string | number> = [userId];
 
   if (filters.status) {
     where.push("offer_status = ?");
@@ -91,28 +91,34 @@ export function listListings(filters: ListingListFilters): Paged<Listing> {
   };
 }
 
-export function upsertListing(listing: Listing) {
+export function upsertListing(userId: string, listing: Listing) {
+  // The conflict guard makes overwriting another user's listing a silent no-op
+  // instead of an ownership takeover (ids are client-generated).
   sqlite.prepare(`
-    insert into listings (id, street_key, offer_status, visit_date, data)
-    values (@id, @streetKey, @offerStatus, @visitDate, @data)
+    insert into listings (id, street_key, offer_status, visit_date, user_id, data)
+    values (@id, @streetKey, @offerStatus, @visitDate, @userId, @data)
     on conflict(id) do update set
       street_key = excluded.street_key,
       offer_status = excluded.offer_status,
       visit_date = excluded.visit_date,
       data = excluded.data
+    where listings.user_id = excluded.user_id
   `).run({
     id: listing.id,
     streetKey: listing.streetKey,
     offerStatus: listing.offerStatus,
     visitDate: listing.visitDate,
+    userId,
     data: JSON.stringify(listing)
   });
 }
 
-export function deleteListing(id: string) {
-  sqlite.prepare("delete from listings where id = ?").run(id);
+export function deleteListing(userId: string, id: string) {
+  sqlite.prepare("delete from listings where id = ? and user_id = ?").run(id, userId);
 }
 
+// Deliberately global (no user scope): any user's listing should protect a
+// street from seed-catalog cleanup in bootstrap.ts.
 export function hasListingsForStreet(selectKey: string): boolean {
   const row = sqlite.prepare("select 1 from listings where street_key = ? limit 1").get(selectKey);
   return Boolean(row);

@@ -8,22 +8,22 @@ import type { Paged } from "../repositories/pagination";
 
 export type { ListingListFilters };
 
-export function getListings(): Listing[] {
+export function getListings(userId: string): Listing[] {
   ensureSeeded();
-  return ListingRepository.getListings();
+  return ListingRepository.getListings(userId);
 }
 
-export function listListings(filters: ListingListFilters): Paged<Listing> {
+export function listListings(userId: string, filters: ListingListFilters): Paged<Listing> {
   ensureSeeded();
-  return ListingRepository.listListings(filters);
+  return ListingRepository.listListings(userId, filters);
 }
 
-export function upsertListing(listing: Listing) {
+export function upsertListing(userId: string, listing: Listing) {
   ensureSeeded();
-  ListingRepository.upsertListing(listing);
+  ListingRepository.upsertListing(userId, listing);
 }
 
-export function deleteListing(id: string) {
+export function deleteListing(userId: string, id: string) {
   ensureSeeded();
-  ListingRepository.deleteListing(id);
+  ListingRepository.deleteListing(userId, id);
 }
