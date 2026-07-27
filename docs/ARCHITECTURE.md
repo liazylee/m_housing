@@ -235,12 +235,31 @@ create table users (
 );
 
 -- meta 的每用户版本：buyerSetting / generalParams / lastBackupAt。
--- 全局键（seeded、streetCatalogVersion、csoMeta…）仍在 meta。
+-- 全局键（seeded、streetCatalogVersion、csoMeta、poiSeedVersion、
+-- pprRefreshMeta…）仍在 meta。
 create table user_meta (
   user_id text not null,
   key text not null,
   value text not null,
   primary key (user_id, key)
+);
+
+-- 共享兴趣点（校区/雇主/学校…）。可编辑；seed 三个（tus/ida/town_centre，
+-- id 对齐 BuyerSetting.mainWorkplace）；进 JSON 备份。
+create table pois (
+  id text primary key,
+  data text not null
+);
+
+-- 街道→POI 距离缓存（Nominatim 定位 + OSRM 车程 + 本地步行估算）。
+-- 派生数据，可随时重算；不进 JSON 备份。街道坐标存在 StreetProfile JSON
+-- 的可选 lat/lng 字段上（geocodeSource: nominatim|manual）。
+create table street_distances (
+  street_key text not null,
+  poi_id text not null,
+  computed_at text not null,
+  data text not null,
+  primary key (street_key, poi_id)
 );
 
 -- 全国 PPR 轻量统计表：无地址、无街道匹配，仅供行情统计。
@@ -295,7 +314,12 @@ create table cso_series (
 - `POST /api/ppr/refresh`：应用内 PPR 刷新。服务端经 `PprRefreshService` 调用 `python3 scripts/import_ppr.py --download --json`，从 propertypriceregister.ie 下载最近 3 个月的全国月度 CSV：整月替换 `ppr_national`（处理 44 天申报回补与 PSRA 价格修订），并对配置郡（Westmeath/Roscommon）走街道匹配更新 `ppr` 表。需要本机有 `python3`。
 - `GET /api/lookup/counties`：`ppr_national` 中去重后的郡列表（行情页范围下拉用）。
 - `GET /api/market?area=`：按 Eircode 区域读取缓存的 CSO 行情快照（默认 `N37`；`-` 为全爱尔兰汇总），返回该区域的中位价四条序列（全部/首购/新房/二手）、区域列表和估价用的 Midland RPPI 指数。未缓存时 `updatedAt` 为 `null`。
-- `POST /api/market?area=`：从 CSO PxStat 拉取 HPM09（全部 20 个 RPPI 区域）与 HPM08（全部 140 个 Eircode 区域 × 4 条中位价序列），整体替换 `cso_series` 表（约 10.9 万行）。仅由用户在行情页手动触发；缓存后离线可切换任意区域。
+- `POST /api/market?area=`：从 CSO PxStat 拉取 HPM09（全部 20 个 RPPI 区域）与 HPM08（全部 140 个 Eircode 区域 × 4 条中位价序列），整体替换 `cso_series` 表（约 10.9 万行）。仅由用户在行情页手动触发；缓存后离线可切换任意区域。**24h TTL 节流 + 进程内并发锁**：TTL 内返回 `refreshStatus:"fresh"` 不外呼；已有刷新在跑时返回 202 `"inProgress"`；`?force=true` 只绕过 TTL、不绕过锁。PPR 刷新（`POST /api/ppr/refresh?force=`）同样语义，成功后写 `meta.pprRefreshMeta`（`/api/ppr/stats` 以 `refreshedAt` 透出）；national 统计按郡 memo 化（约 80 万行全表扫描 ≈1s），PPR 刷新成功后清空。多用户下 N 人点刷新在一个 TTL 窗口内最多产生 1 次外部请求。
+- `GET /api/pois`：共享兴趣点列表。
+- `POST /api/pois`：新增兴趣点。带 `lat/lng` 直接保存（manual）；只带地址则服务端经 Nominatim 定位（422 = 定位失败，前端转手动坐标输入）。
+- `PUT /api/pois/[id]` / `DELETE /api/pois/[id]`：更新/删除兴趣点；坐标变更或删除会级联清除该 POI 的距离缓存。
+- `GET /api/streets/[selectKey]/distances`：纯缓存读（永不外呼），返回该街道到每个 POI 的 `{straightM, driveM/driveMin(OSRM), walkM/walkMin(直线×1.3 @5km/h 估算), error?}`。
+- `POST /api/streets/[selectKey]/distances?force&regeocode`：计算并缓存。街道无坐标时先 Nominatim 定位（回退链：默认→bounded→按 region 映射县名；结果须落在 Athlone 边界框内），失败持久化 `geocodeFailedAt` 返回 422；OSRM 失败仍落直线+步行估算行（部分成功 200）。外部调用只在此处发生，遵守 Nominatim 1 req/s 政策，结果永久缓存。
 - `GET /api/lookup/streets?q=`：街道自动补全，仅返回 `{selectKey,name,region}`。
 - `GET /api/lookup/street-match?address=`：在街道名中找出现于地址文本的最长匹配，返回 `{selectKey|null}`（抓取后自动挂街道用）。
 - `GET /api/lookup/regions`：去重后的 region 列表。

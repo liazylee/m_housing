@@ -72,6 +72,7 @@ data/athlone-home-assistant.sqlite
 - `listings`：看房记录（每用户私有，`user_id` 列区分）。
 - `streets`：街道档案（全员共享）。
 - `ppr`：PPR 可比成交样本（全员共享）。
+- `pois` / `street_distances`：共享兴趣点（默认 TUS/IDA/镇中心）与街道到兴趣点的距离缓存（Nominatim 定位 + OSRM 车程；同街区算一次全员复用）。
 
 页面通过 `/api/listings`、`/api/streets`、`/api/ppr`、`/api/settings`、`/api/params` 和 `/api/backup` 读写数据（全部需要登录）。请使用数据页定期导出 JSON 备份；备份包含你自己的私有数据和共享的街道/PPR。
 
