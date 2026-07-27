@@ -1,4 +1,4 @@
-import type { BuyerSetting, GeneralParams, Listing, PprComparable, StreetProfile } from "./types";
+import type { BuyerSetting, GeneralParams, Listing, Poi, PprComparable, StreetProfile } from "./types";
 
 export const defaultBuyerSetting: BuyerSetting = {
   activeScenario: "conservative",
@@ -37,6 +37,15 @@ export const defaultGeneralParams: GeneralParams = {
   probePriceDiscount: 7500,
   maxPriceElasticity: 5000
 };
+
+// Seed POIs; ids match the BuyerSetting.mainWorkplace enum. Coordinates
+// verified against Nominatim 2026-07 (the campus is still mapped in OSM under
+// its pre-TUS name "Athlone Institute of Technology").
+export const defaultPois: Poi[] = [
+  { id: "tus", label: "TUS Athlone", address: "TUS Athlone Campus (AIT), Dublin Road, Athlone", lat: 53.41570, lng: -7.89999, source: "seed", createdAt: "2026-07-27T00:00:00.000Z" },
+  { id: "ida", label: "IDA Business & Technology Park", address: "Garrycastle, Athlone", lat: 53.41830, lng: -7.89680, source: "seed", createdAt: "2026-07-27T00:00:00.000Z" },
+  { id: "town_centre", label: "Athlone Town Centre", address: "Athlone, Co. Westmeath", lat: 53.42284, lng: -7.94259, source: "seed", createdAt: "2026-07-27T00:00:00.000Z" }
+];
 
 export const defaultStreets: StreetProfile[] = [
   street("the-glen", "The Glen", "Coosan", "A", 5, 4, 12, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Large", 285000, 335000, 340000, 430000, 105, 135, "Low", ["None Known"], "Mature family estate; roads and house types vary widely. Commute ~8-15 min, verify at peak.", "Medium", ["Layout", "Roadside or not", "Rear garden orientation", "Era & refurb quality"]),

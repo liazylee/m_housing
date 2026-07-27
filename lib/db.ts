@@ -98,6 +98,24 @@ sqlite.exec(`
     value text not null,
     primary key (user_id, key)
   );
+
+  -- Shared points of interest (campus, workplace, schools...). User-editable,
+  -- seeded once from lib/seed.ts; included in JSON backups.
+  create table if not exists pois (
+    id text primary key,
+    data text not null
+  );
+
+  -- Cached street->POI travel metrics (Nominatim + OSRM). Derived data,
+  -- rebuildable on demand; excluded from JSON backups like cso_series.
+  create table if not exists street_distances (
+    street_key text not null,
+    poi_id text not null,
+    computed_at text not null,
+    data text not null,
+    primary key (street_key, poi_id)
+  );
+  create index if not exists idx_street_distances_poi on street_distances(poi_id);
 `);
 
 // Idempotent column migration (no migration framework): pre-auth listings get

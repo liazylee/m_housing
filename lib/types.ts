@@ -64,6 +64,12 @@ export interface StreetProfile {
   locationScore: number;
   commuteScore: number;
   commuteMinutes: number;
+  // Geocoding cache for the distance feature (all optional; old rows lack them).
+  lat?: number;
+  lng?: number;
+  geocodedAt?: string;
+  geocodeSource?: "nominatim" | "manual";
+  geocodeFailedAt?: string;
   typicalBuildEra: string[];
   typicalBER: string[];
   typicalGarden: "Very Small" | "Small" | "Medium" | "Large" | "Mixed";
@@ -226,6 +232,48 @@ export interface PprStatsResult {
   years: PprYearlyStat[];
 }
 
+// A shared point of interest (campus, workplace, school...) that street
+// distances are computed against. Seed ids match BuyerSetting.mainWorkplace.
+export interface Poi {
+  id: string;
+  label: string;
+  address: string;
+  lat: number;
+  lng: number;
+  source: "seed" | "geocoded" | "manual";
+  createdAt: string;
+}
+
+// One cached street->POI measurement. Drive metrics come from OSRM and are
+// null when the routing service was unreachable; walking time is a local
+// estimate (straight-line x1.3 detour at 5 km/h), never a routed value.
+export interface StreetPoiDistance {
+  streetKey: string;
+  poiId: string;
+  straightM: number;
+  driveM: number | null;
+  driveMin: number | null;
+  walkM: number;
+  walkMin: number;
+  walkEstimated: boolean;
+  computedAt: string;
+  error?: "osrm_unreachable";
+}
+
+export interface StreetDistanceItem {
+  poi: Poi;
+  distance: StreetPoiDistance | null;
+}
+
+// Combined response of the street distances endpoints.
+export interface StreetDistancesResult {
+  streetKey: string;
+  geo: { lat: number; lng: number } | null;
+  geocodeFailedAt: string | null;
+  items: StreetDistanceItem[];
+  complete: boolean;
+}
+
 // Client-side view models shared by the UI components.
 export type StreetListResult = { items: StreetProfile[]; total: number; page: number; pageSize: number };
 export type PprListResult = { items: PprComparable[]; total: number; page: number; pageSize: number };
@@ -239,5 +287,6 @@ export interface AppBackup {
   streets: StreetProfile[];
   ppr: PprComparable[];
   listings: Listing[];
+  pois?: Poi[];
   lastBackupAt?: string;
 }
