@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Plus, Save, Trash2 } from "lucide-react";
 import { useT } from "@/components/i18n";
 import { PprList } from "@/components/shared/PprList";
+import { StreetDistances } from "@/components/shared/StreetDistances";
 import { Checklist } from "@/components/tabs/viewing/Checklist";
 import { EvaluationCard } from "@/components/tabs/viewing/EvaluationCard";
 import { ScrapePanel } from "@/components/tabs/viewing/ScrapePanel";
@@ -174,6 +175,7 @@ export function ListingEditor({
             {draft.streetKey ? (streetsReady ? l.streetMissing : l.streetNotLoaded) : l.noStreetSelected}
           </div>
         )}
+        {draft.streetKey && <StreetDistances streetKey={draft.streetKey} />}
         {draft.streetKey && (
           <div className="panel">
             <h3 className="text-base font-semibold">{l.pprCompare}</h3>

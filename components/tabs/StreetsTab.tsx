@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Save } from "lucide-react";
 import { useT } from "@/components/i18n";
 import { PprList } from "@/components/shared/PprList";
+import { StreetDistances } from "@/components/shared/StreetDistances";
 import { Metric } from "@/components/ui/metrics";
 import { NumberField, Select } from "@/components/ui/fields";
 import { apiJson } from "@/lib/api";
@@ -159,6 +160,8 @@ export function StreetsTab({
               <p className="mt-1 text-ink/70">{s.riskTags}: {selectedStreet.planningRisk.join(" / ")}</p>
               <p className="mt-1 text-ink/70">{selectedStreet.planningRiskDetail || s.noPlanning}</p>
             </div>
+
+            <StreetDistances streetKey={selectedStreet.selectKey} className="mt-4 rounded-md bg-white p-3" />
 
             <div className="mt-4 rounded-md bg-white p-3 text-sm">
               <h3 className="font-bold">{s.pprCompare}</h3>
