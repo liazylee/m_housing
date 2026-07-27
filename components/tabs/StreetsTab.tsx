@@ -161,7 +161,7 @@ export function StreetsTab({
               <p className="mt-1 text-ink/70">{selectedStreet.planningRiskDetail || s.noPlanning}</p>
             </div>
 
-            <StreetDistances streetKey={selectedStreet.selectKey} className="mt-4 rounded-md bg-white p-3" />
+            <StreetDistances streetKey={selectedStreet.selectKey} street={selectedStreet} className="mt-4 rounded-md bg-white p-3" />
 
             <div className="mt-4 rounded-md bg-white p-3 text-sm">
               <h3 className="font-bold">{s.pprCompare}</h3>

@@ -42,7 +42,8 @@ export const messages = {
       manualHint: "You can set coordinates manually in Settings → Data.",
       osrmFailed: "Routing service unavailable — drive times missing, straight-line only.",
       retryDrive: "Retry drive times",
-      noPois: "No places configured yet. Add them in Settings → Data."
+      noPois: "No places configured yet. Add them in Settings → Data.",
+      applyCommute: (n: number) => `Set as street commute (${n} min)`
     },
     scenarios: { conservative: "Conservative", base: "Base", stretch: "Stretch" },
     header: {
@@ -455,7 +456,8 @@ export const messages = {
       manualHint: "可在 设置 → 数据 手动填写坐标。",
       osrmFailed: "路线服务暂不可用，缺少车程，仅显示直线距离。",
       retryDrive: "重试车程",
-      noPois: "尚未配置兴趣点，请在 设置 → 数据 添加。"
+      noPois: "尚未配置兴趣点，请在 设置 → 数据 添加。",
+      applyCommute: (n: number) => `写入街道通勤时间（${n} 分钟）`
     },
     scenarios: { conservative: "保守", base: "基准", stretch: "拉伸" },
     header: {

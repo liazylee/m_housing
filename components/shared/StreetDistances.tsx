@@ -1,10 +1,10 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MapPinned, RefreshCw } from "lucide-react";
+import { Clock, MapPinned, RefreshCw } from "lucide-react";
 import { useT } from "@/components/i18n";
 import { apiJson } from "@/lib/api";
-import type { StreetDistancesResult } from "@/lib/types";
+import type { BuyerSetting, StreetDistancesResult, StreetProfile } from "@/lib/types";
 
 function formatMeters(meters: number): string {
   return meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`;
@@ -13,10 +13,28 @@ function formatMeters(meters: number): string {
 // Distance chips for one street. The GET is a pure cache read (no external
 // calls), so it can run on every street selection; the POST triggers the
 // server-side Nominatim/OSRM round trip and is always user-initiated.
-export function StreetDistances({ streetKey, className = "panel" }: { streetKey: string; className?: string }) {
+export function StreetDistances({
+  streetKey,
+  street,
+  className = "panel"
+}: {
+  streetKey: string;
+  // Full profile of the same street; enables the "set as commute minutes"
+  // shortcut on the row matching BuyerSetting.mainWorkplace.
+  street?: StreetProfile;
+  className?: string;
+}) {
   const t = useT();
   const d = t.distances;
   const queryClient = useQueryClient();
+  // Shares the workbench's ["settings"] cache entry; resolves instantly.
+  const settingQuery = useQuery({ queryKey: ["settings"], queryFn: () => apiJson<BuyerSetting>("/api/settings") });
+  const mainWorkplace = settingQuery.data?.mainWorkplace;
+  const applyCommute = useMutation({
+    mutationFn: (minutes: number) =>
+      apiJson<StreetProfile>("/api/streets", { method: "PUT", body: JSON.stringify({ ...street, commuteMinutes: minutes }) }),
+    onSuccess: () => queryClient.invalidateQueries()
+  });
   const query = useQuery({
     queryKey: ["street-distances", streetKey],
     enabled: Boolean(streetKey),
@@ -76,24 +94,37 @@ export function StreetDistances({ streetKey, className = "panel" }: { streetKey:
       {result.items.length === 0 && <p className="mt-2 text-sm text-ink/50">{d.noPois}</p>}
       {result.items.length > 0 && (
         <div className="mt-2 grid gap-2">
-          {result.items.map(({ poi, distance }) => (
-            <div key={poi.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-md border border-ink/10 bg-white px-3 py-2 text-sm">
-              <span className="font-semibold">{poi.label}</span>
-              {distance ? (
-                <span className="text-ink/70">
-                  {d.drive} {distance.driveMin != null && distance.driveM != null
-                    ? `${d.minutes(distance.driveMin)} (${formatMeters(distance.driveM)})`
-                    : "—"}
-                  {" · "}
-                  {d.walkEst} {d.minutes(distance.walkMin)}
-                  {" · "}
-                  {d.straight} {formatMeters(distance.straightM)}
-                </span>
-              ) : (
-                <span className="text-ink/50">{d.notComputed}</span>
-              )}
-            </div>
-          ))}
+          {result.items.map(({ poi, distance }) => {
+            const canApplyCommute = street && poi.id === mainWorkplace
+              && distance?.driveMin != null && distance.driveMin !== street.commuteMinutes;
+            return (
+              <div key={poi.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-md border border-ink/10 bg-white px-3 py-2 text-sm">
+                <span className="font-semibold">{poi.label}</span>
+                {distance ? (
+                  <span className="text-ink/70">
+                    {d.drive} {distance.driveMin != null && distance.driveM != null
+                      ? `${d.minutes(distance.driveMin)} (${formatMeters(distance.driveM)})`
+                      : "—"}
+                    {" · "}
+                    {d.walkEst} {d.minutes(distance.walkMin)}
+                    {" · "}
+                    {d.straight} {formatMeters(distance.straightM)}
+                  </span>
+                ) : (
+                  <span className="text-ink/50">{d.notComputed}</span>
+                )}
+                {canApplyCommute && (
+                  <button
+                    className="btn min-h-8 basis-full justify-start px-2 py-1 text-xs sm:basis-auto"
+                    disabled={applyCommute.isPending}
+                    onClick={() => distance?.driveMin != null && applyCommute.mutate(distance.driveMin)}
+                  >
+                    <Clock size={14} /> {d.applyCommute(distance!.driveMin as number)}
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

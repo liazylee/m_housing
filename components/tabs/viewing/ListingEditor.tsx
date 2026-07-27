@@ -175,7 +175,7 @@ export function ListingEditor({
             {draft.streetKey ? (streetsReady ? l.streetMissing : l.streetNotLoaded) : l.noStreetSelected}
           </div>
         )}
-        {draft.streetKey && <StreetDistances streetKey={draft.streetKey} />}
+        {draft.streetKey && <StreetDistances streetKey={draft.streetKey} street={street} />}
         {draft.streetKey && (
           <div className="panel">
             <h3 className="text-base font-semibold">{l.pprCompare}</h3>
