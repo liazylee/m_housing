@@ -10,6 +10,10 @@ export async function apiJson<T = unknown>(url: string, init?: RequestInit): Pro
     }
   });
   if (!response.ok) {
+    // Expired/missing session: bounce to login instead of surfacing raw errors.
+    if (response.status === 401 && typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
+      window.location.assign("/login");
+    }
     throw new Error(`API request failed: ${response.status}`);
   }
   return response.json() as Promise<T>;

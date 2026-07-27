@@ -5,10 +5,12 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import {
   Calculator,
   Home,
+  LogOut,
   MapPinned,
   Settings,
   TrendingUp
 } from "lucide-react";
+import { signOut } from "next-auth/react";
 import { I18nContext } from "@/components/i18n";
 import { DashboardTab } from "@/components/tabs/DashboardTab";
 import { MarketTab } from "@/components/tabs/MarketTab";
@@ -57,6 +59,12 @@ export default function Page() {
   const paramsQuery = useQuery({ queryKey: ["params"], queryFn: () => apiJson<GeneralParams>("/api/params") });
   const listingsQuery = useQuery({ queryKey: ["listings"], queryFn: () => apiJson<Listing[]>("/api/listings") });
   const lastBackupQuery = useQuery({ queryKey: ["lastBackup"], queryFn: () => apiJson<{ lastBackupAt: string }>("/api/last-backup") });
+  // Auth.js built-in session endpoint; display-only, so no SessionProvider.
+  const sessionQuery = useQuery({
+    queryKey: ["session"],
+    queryFn: () => apiJson<{ user?: { name?: string | null; email?: string | null } } | null>("/api/auth/session")
+  });
+  const userLabel = sessionQuery.data?.user?.name || sessionQuery.data?.user?.email || "";
 
   const setting = settingQuery.data ?? null;
   const params = paramsQuery.data ?? null;
@@ -207,8 +215,16 @@ export default function Page() {
           </p>
         </div>
         <div className="flex items-end gap-2">
+          {userLabel && <span className="hidden pb-3 text-xs text-ink/60 sm:block">{userLabel}</span>}
           <ScenarioSwitch setting={setting} onChange={async (next) => updateSetting(next, setSetting)} />
           <button className="btn" onClick={() => changeLang(lang === "en" ? "zh" : "en")}>{t.langName}</button>
+          <button
+            className="btn"
+            title={userLabel ? `${t.auth.loggedInAs} ${userLabel}` : t.auth.logout}
+            onClick={() => void signOut({ callbackUrl: "/login" })}
+          >
+            <LogOut size={16} />
+          </button>
         </div>
       </header>
 

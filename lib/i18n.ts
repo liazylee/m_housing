@@ -6,6 +6,28 @@ export type Lang = "en" | "zh";
 export const messages = {
   en: {
     langName: "中文",
+    auth: {
+      loginTitle: "Sign in",
+      registerTitle: "Create account",
+      email: "Email",
+      password: "Password",
+      name: "Name",
+      inviteCode: "Invite code",
+      signIn: "Sign in",
+      signingIn: "Signing in…",
+      signUp: "Create account",
+      registering: "Creating…",
+      needAccount: "No account yet?",
+      haveAccount: "Already have an account?",
+      logout: "Sign out",
+      loggedInAs: "Signed in as",
+      errorInvalidCredentials: "Wrong email or password.",
+      errorInviteCode: "Invite code is incorrect.",
+      errorEmailTaken: "This email is already registered.",
+      errorInvalidEmail: "Enter a valid email address.",
+      errorPasswordShort: "Password must be at least 8 characters.",
+      errorRegisterFailed: "Registration failed. Try again."
+    },
     scenarios: { conservative: "Conservative", base: "Base", stretch: "Stretch" },
     header: {
       brand: "Athlone Home Assistant",
@@ -367,6 +389,28 @@ export const messages = {
 
   zh: {
     langName: "EN",
+    auth: {
+      loginTitle: "登录",
+      registerTitle: "注册账号",
+      email: "邮箱",
+      password: "密码",
+      name: "昵称",
+      inviteCode: "邀请码",
+      signIn: "登录",
+      signingIn: "登录中…",
+      signUp: "注册",
+      registering: "注册中…",
+      needAccount: "还没有账号？",
+      haveAccount: "已有账号？",
+      logout: "退出登录",
+      loggedInAs: "当前用户",
+      errorInvalidCredentials: "邮箱或密码不正确。",
+      errorInviteCode: "邀请码不正确。",
+      errorEmailTaken: "该邮箱已注册。",
+      errorInvalidEmail: "请输入有效的邮箱地址。",
+      errorPasswordShort: "密码至少 8 位。",
+      errorRegisterFailed: "注册失败，请重试。"
+    },
     scenarios: { conservative: "保守", base: "基准", stretch: "拉伸" },
     header: {
       brand: "Athlone Home Assistant",

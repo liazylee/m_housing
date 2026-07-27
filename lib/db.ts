@@ -78,6 +78,17 @@ sqlite.exec(`
   );
   create index if not exists idx_streets_region on streets(region);
   create index if not exists idx_streets_grade on streets(street_grade);
+
+  -- Login accounts (Auth.js Credentials). Passwords are bcrypt hashes; the
+  -- first registered account becomes the owner and claims pre-auth data.
+  create table if not exists users (
+    id text primary key,
+    email text not null unique collate nocase,
+    password_hash text not null,
+    name text not null default '',
+    role text not null default 'member',
+    created_at text not null
+  );
 `);
 
 export function getMeta<T>(key: string): T | undefined {
