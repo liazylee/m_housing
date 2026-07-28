@@ -23,8 +23,3 @@ export function saveGeneralParams(userId: string, params: GeneralParams) {
   ensureSeeded();
   SettingsRepository.saveGeneralParams(userId, params);
 }
-
-export function getLastBackupAt(userId: string): string {
-  ensureSeeded();
-  return SettingsRepository.getLastBackupAt(userId);
-}

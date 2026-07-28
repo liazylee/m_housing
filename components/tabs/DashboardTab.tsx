@@ -7,24 +7,26 @@ import { ExplainedMetric, Metric } from "@/components/ui/metrics";
 import { NumberField } from "@/components/ui/fields";
 import { money, percent } from "@/lib/format";
 import { activeScenario, calculateBudget } from "@/lib/valuation";
-import type { BudgetResult, BuyerSetting, EvaluatedListing } from "@/lib/types";
+import type { BudgetResult, BuyerSetting, EvaluatedListing, MarketSnapshot } from "@/lib/types";
 
 export function DashboardTab({
   setting,
   budget,
   listings,
-  lastBackupAt,
+  market,
   onNew,
   onOpenShortlist,
-  onOpenFlags
+  onOpenFlags,
+  onOpenMarket
 }: {
   setting: BuyerSetting;
   budget: BudgetResult;
   listings: EvaluatedListing[];
-  lastBackupAt: string;
+  market: MarketSnapshot | null;
   onNew: () => void;
   onOpenShortlist: () => void;
   onOpenFlags: () => void;
+  onOpenMarket: () => void;
 }) {
   const t = useT();
   const d = t.dashboard;
@@ -41,6 +43,8 @@ export function DashboardTab({
   const openFlags = listings.flatMap((item) =>
     item.evaluation ? item.evaluation.flags.filter((flag) => item.listing.flagStatus[flag.id] !== "accepted") : []
   );
+  // Latest cached median for the default area; the market page has the full charts.
+  const latestMedian = market?.median?.filter((point) => point.value != null).at(-1) ?? null;
   return (
     <section className="grid gap-4 lg:grid-cols-[1.3fr_0.7fr]">
       <div className="panel">
@@ -86,8 +90,8 @@ export function DashboardTab({
             />
             <ExplainedMetric
               label={d.budgetStatus}
-              value={probeBudget.status}
-              detail={d.budgetStatusDetail(money.format(budget.comfortablePrice), scenario.key === "stretch" ? "Stretch" : "Within limit", money.format(budget.absoluteLimit))}
+              value={t.budgetStatus[probeBudget.status]}
+              detail={d.budgetStatusDetail(money.format(budget.comfortablePrice), t.budgetStatus[scenario.key === "stretch" ? "Stretch" : "Within limit"], money.format(budget.absoluteLimit))}
             />
           </div>
           <p className="mt-3 text-xs text-ink/50">{d.cashNote}</p>
@@ -102,8 +106,13 @@ export function DashboardTab({
           <button type="button" className="text-left" onClick={onOpenFlags}>
             <Metric label={d.openFlags} value={d.countFlags(openFlags.length)} />
           </button>
+          <button type="button" className="text-left" onClick={onOpenMarket}>
+            <Metric
+              label={d.marketCard}
+              value={latestMedian?.value != null ? `${money.format(latestMedian.value)} (${latestMedian.month})` : d.marketCardEmpty}
+            />
+          </button>
         </div>
-        <p className="mt-3 text-xs text-ink/50">{d.lastBackup}: {lastBackupAt ? new Date(lastBackupAt).toLocaleString() : d.neverBackedUp}</p>
       </aside>
     </section>
   );

@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowLeft,
   Calculator,
   Home,
   LogOut,
-  MapPinned,
-  Settings,
-  TrendingUp
+  Settings
 } from "lucide-react";
 import { signOut } from "next-auth/react";
 import { I18nContext } from "@/components/i18n";
@@ -16,7 +16,7 @@ import { DashboardTab } from "@/components/tabs/DashboardTab";
 import { MarketTab } from "@/components/tabs/MarketTab";
 import { SettingsTab, type SettingsView } from "@/components/tabs/SettingsTab";
 import { StreetsTab } from "@/components/tabs/StreetsTab";
-import { ViewingTab, type ViewingView } from "@/components/tabs/ViewingTab";
+import { ViewingTab, type ViewingFilter, type ViewingView } from "@/components/tabs/ViewingTab";
 import { ScenarioSwitch } from "@/components/ui/ScenarioSwitch";
 import { apiJson, updateSetting } from "@/lib/api";
 import { messages, type Lang } from "@/lib/i18n";
@@ -33,23 +33,57 @@ import type {
 } from "@/lib/types";
 import { activeScenario, calculateBudget, evaluateListing } from "@/lib/valuation";
 
+// "market" and "streets" are URL-addressable secondary pages, not bottom-nav tabs:
+// market opens from the dashboard overview card, streets from the listing editor.
 type Tab = "dashboard" | "listing" | "streets" | "market" | "settings";
 
 const tabs: Array<{ key: Tab; icon: React.ReactNode }> = [
   { key: "dashboard", icon: <Home size={18} /> },
   { key: "listing", icon: <Calculator size={18} /> },
-  { key: "streets", icon: <MapPinned size={18} /> },
-  { key: "market", icon: <TrendingUp size={18} /> },
   { key: "settings", icon: <Settings size={18} /> }
 ];
 
+// useSearchParams needs a Suspense boundary in the app router.
 export default function Page() {
-  const [tab, setTab] = useState<Tab>("dashboard");
-  const [viewingView, setViewingView] = useState<ViewingView>("record");
-  const [settingsView, setSettingsView] = useState<SettingsView>("rules");
+  return (
+    <Suspense fallback={null}>
+      <HomePage />
+    </Suspense>
+  );
+}
+
+function HomePage() {
+  // Navigation state lives in the URL so refresh/back/share keep the position.
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const tab: Tab =
+    tabParam === "listing" || tabParam === "settings" || tabParam === "market" || tabParam === "streets"
+      ? tabParam
+      : "dashboard";
+  const viewingView: ViewingView = searchParams.get("view") === "editor" ? "editor" : "list";
+  const viewingFilter: ViewingFilter = searchParams.get("filter") === "flagged" ? "flagged" : "all";
+  const sviewParam = searchParams.get("sview");
+  const settingsView: SettingsView = sviewParam === "scenarios" || sviewParam === "places" ? sviewParam : "rules";
+  const urlListingId = searchParams.get("id");
+
+  function navigate(patch: Record<string, string | null>, replace = false) {
+    const params = new URLSearchParams(searchParams.toString());
+    for (const [key, value] of Object.entries(patch)) {
+      if (value == null) params.delete(key);
+      else params.set(key, value);
+    }
+    const query = params.toString();
+    const url = query ? `/?${query}` : "/";
+    if (replace) router.replace(url);
+    else router.push(url);
+  }
+
   const [lang, setLang] = useState<Lang>("en");
   const [draft, setDraft] = useState<Listing | null>(null);
-  const [streetFilter, setStreetFilter] = useState({ region: "All", grade: "C", beds: "3", maxBudget: "320000" });
+  // Snapshot of the draft as last loaded/saved; diverging from it means unsaved edits.
+  const [draftBaseline, setDraftBaseline] = useState("");
+  const [streetFilter, setStreetFilter] = useState({ region: "All", grade: "Watch", beds: "3", maxBudget: "" });
   const t = messages[lang];
   const queryClient = useQueryClient();
 
@@ -58,7 +92,6 @@ export default function Page() {
   const settingQuery = useQuery({ queryKey: ["settings"], queryFn: () => apiJson<BuyerSetting>("/api/settings") });
   const paramsQuery = useQuery({ queryKey: ["params"], queryFn: () => apiJson<GeneralParams>("/api/params") });
   const listingsQuery = useQuery({ queryKey: ["listings"], queryFn: () => apiJson<Listing[]>("/api/listings") });
-  const lastBackupQuery = useQuery({ queryKey: ["lastBackup"], queryFn: () => apiJson<{ lastBackupAt: string }>("/api/last-backup") });
   // Auth.js built-in session endpoint; display-only, so no SessionProvider.
   const sessionQuery = useQuery({
     queryKey: ["session"],
@@ -101,16 +134,14 @@ export default function Page() {
   // Cached CSO extract; the RPPI series indexes old PPR comparables to today.
   const marketQuery = useQuery({ queryKey: ["market"], queryFn: () => apiJson<MarketSnapshot>("/api/market") });
   const priceIndex = marketQuery.data?.rppiMidlandHouses ?? null;
-  const lastBackupAt = lastBackupQuery.data?.lastBackupAt ?? "";
   const setSetting = (next: BuyerSetting) => queryClient.setQueryData(["settings"], next);
   const setParams = (next: GeneralParams) => queryClient.setQueryData(["params"], next);
-  const loadError = [settingQuery, paramsQuery, streetsQuery, pprQuery, listingsQuery, lastBackupQuery].some((query) => query.isError)
+  const loadError = [settingQuery, paramsQuery, streetsQuery, pprQuery, listingsQuery].some((query) => query.isError)
     ? t.loadFailed
     : "";
 
   useEffect(() => {
     void cleanupLegacyServiceWorker();
-    setDraft((current) => current ?? emptyListing());
   }, []);
 
   useEffect(() => {
@@ -123,17 +154,49 @@ export default function Page() {
     window.localStorage.setItem("lang", next);
   }
 
-  // Invalidate every cached collection; mirrors the old full reload after a write.
+  // Full invalidation is only for the load-error retry button; writes below
+  // invalidate just the collections they touch so the rest of the UI stays put.
   function refresh() {
     return queryClient.invalidateQueries();
   }
 
+  function invalidate(...keys: string[]) {
+    return Promise.all(keys.map((key) => queryClient.invalidateQueries({ queryKey: [key] })));
+  }
+
+  // Replace the draft only after adopting it as the new saved baseline.
+  function adoptDraft(next: Listing) {
+    setDraft(next);
+    setDraftBaseline(JSON.stringify(next));
+  }
+
+  const draftDirty = draft !== null && JSON.stringify(draft) !== draftBaseline;
+
+  function confirmDiscardDraft() {
+    return !draftDirty || window.confirm(t.confirmDiscardDraft);
+  }
+
+  // Restore the listing referenced by the URL after a refresh; otherwise start blank.
+  const listingsReady = listingsQuery.isSuccess;
+  useEffect(() => {
+    if (draft) return;
+    if (viewingView === "editor" && urlListingId) {
+      if (!listingsReady) return;
+      const found = listings.find((item) => item.id === urlListingId);
+      adoptDraft(found ?? emptyListing());
+      return;
+    }
+    adoptDraft(emptyListing());
+  }, [draft, viewingView, urlListingId, listingsReady, listings]);
+
   // Single entry point for cross-tab jumps into the viewing editor, so both
   // the tab and its sub-view land deterministically.
   function openListingRecord(next?: Listing) {
-    if (next) setDraft(next);
-    setViewingView("record");
-    setTab("listing");
+    if (next) {
+      if (!confirmDiscardDraft()) return;
+      adoptDraft(next);
+    }
+    navigate({ tab: "listing", view: "editor", id: next ? next.id : urlListingId });
   }
 
   async function persistListing(listing: Listing) {
@@ -142,14 +205,17 @@ export default function Page() {
       method: "PUT",
       body: JSON.stringify(updated)
     });
-    setDraft(updated);
-    await refresh();
+    adoptDraft(updated);
+    // Keep the URL pointing at the saved record so a refresh restores it.
+    if (viewingView === "editor" && urlListingId !== updated.id) navigate({ id: updated.id }, true);
+    await invalidate("listings");
   }
 
   async function removeListing(id: string) {
     await apiJson(`/api/listings/${encodeURIComponent(id)}`, { method: "DELETE" });
-    setDraft(emptyListing());
-    await refresh();
+    adoptDraft(emptyListing());
+    navigate({ view: null, id: null }, true);
+    await invalidate("listings");
   }
 
   async function persistStreet(street: StreetProfile) {
@@ -157,12 +223,12 @@ export default function Page() {
       method: "PUT",
       body: JSON.stringify(street)
     });
-    await refresh();
+    await invalidate("streets", "streets-total");
   }
 
   async function removeStreet(selectKey: string) {
     await apiJson(`/api/streets/${encodeURIComponent(selectKey)}`, { method: "DELETE" });
-    await refresh();
+    await invalidate("streets", "streets-total");
   }
 
   async function persistPpr(item: PprComparable) {
@@ -170,12 +236,12 @@ export default function Page() {
       method: "PUT",
       body: JSON.stringify(item)
     });
-    await refresh();
+    await invalidate("ppr", "ppr-total");
   }
 
   async function removePpr(id: string) {
     await apiJson(`/api/ppr/${encodeURIComponent(id)}`, { method: "DELETE" });
-    await refresh();
+    await invalidate("ppr", "ppr-total");
   }
 
   if (!setting || !params || !draft) {
@@ -228,12 +294,12 @@ export default function Page() {
         </div>
       </header>
 
-      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 gap-1 border-t border-ink/10 bg-paper p-1 pb-[env(safe-area-inset-bottom)] shadow-sm sm:static sm:gap-2 sm:rounded-lg sm:border sm:p-2">
+      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 gap-1 border-t border-ink/10 bg-paper p-1 pb-[env(safe-area-inset-bottom)] shadow-sm sm:static sm:gap-2 sm:rounded-lg sm:border sm:p-2">
         {tabs.map((item) => (
           <button
             key={item.key}
             className={`btn min-h-12 flex-col gap-1 px-2 text-xs ${tab === item.key ? "btn-primary" : ""}`}
-            onClick={() => setTab(item.key)}
+            onClick={() => navigate({ tab: item.key === "dashboard" ? null : item.key })}
             title={t.tabs[item.key]}
           >
             {item.icon}
@@ -254,22 +320,19 @@ export default function Page() {
           setting={setting}
           budget={dashboardBudget}
           listings={evaluations}
-          lastBackupAt={lastBackupAt}
+          market={marketQuery.data ?? null}
           onNew={() => openListingRecord(emptyListing())}
-          onOpenShortlist={() => {
-            setViewingView("shortlist");
-            setTab("listing");
-          }}
-          onOpenFlags={() => {
-            setViewingView("flags");
-            setTab("listing");
-          }}
+          onOpenShortlist={() => navigate({ tab: "listing", view: null, id: null, filter: null })}
+          onOpenFlags={() => navigate({ tab: "listing", view: null, id: null, filter: "flagged" })}
+          onOpenMarket={() => navigate({ tab: "market" })}
         />
       )}
       {tab === "listing" && (
         <ViewingTab
           view={viewingView}
-          onViewChange={setViewingView}
+          onViewChange={(view) => navigate(view === "editor" ? { view: "editor" } : { view: null, id: null })}
+          filter={viewingFilter}
+          onFilterChange={(filter) => navigate({ filter: filter === "flagged" ? "flagged" : null }, true)}
           draft={draft}
           setDraft={setDraft}
           draftStreet={draftStreet}
@@ -279,22 +342,49 @@ export default function Page() {
           evaluations={evaluations}
           onSaveListing={persistListing}
           onDeleteListing={removeListing}
-          onFresh={() => setDraft(emptyListing())}
+          onOpenListing={(listing) => openListingRecord(listing)}
+          onNew={() => openListingRecord(emptyListing())}
+          onBrowseStreets={() => navigate({ tab: "streets" })}
         />
       )}
       {tab === "streets" && (
-        <StreetsTab
-          filter={streetFilter}
-          setFilter={setStreetFilter}
-          onSaveStreet={persistStreet}
-          onPick={(streetKey) => openListingRecord({ ...draft, streetKey })}
-        />
+        <>
+          <div>
+            <button className="btn" onClick={() => navigate({ tab: "listing" })}>
+              <ArrowLeft size={16} /> {t.back}
+            </button>
+          </div>
+          <StreetsTab
+            filter={streetFilter}
+            setFilter={setStreetFilter}
+            onSaveStreet={persistStreet}
+            onDeleteStreet={removeStreet}
+            onSavePpr={persistPpr}
+            onDeletePpr={removePpr}
+            onPick={(streetKey) => {
+              // Writing into the current draft, not replacing it: only confirm
+              // when a different street would be overwritten.
+              if (draft.streetKey && draft.streetKey !== streetKey && !window.confirm(t.confirmReplaceStreet)) return;
+              setDraft({ ...draft, streetKey });
+              navigate({ tab: "listing", view: "editor", id: urlListingId ?? draft.id });
+            }}
+          />
+        </>
       )}
-      {tab === "market" && <MarketTab setting={setting} />}
+      {tab === "market" && (
+        <>
+          <div>
+            <button className="btn" onClick={() => navigate({ tab: null })}>
+              <ArrowLeft size={16} /> {t.back}
+            </button>
+          </div>
+          <MarketTab setting={setting} />
+        </>
+      )}
       {tab === "settings" && (
         <SettingsTab
           view={settingsView}
-          onViewChange={setSettingsView}
+          onViewChange={(view) => navigate({ sview: view === "rules" ? null : view })}
           setting={setting}
           params={params}
           onSaveSetting={(next) => void updateSetting(next, setSetting)}
@@ -304,13 +394,6 @@ export default function Page() {
               body: JSON.stringify(next)
             }).then(() => setParams(next));
           }}
-          listings={listings}
-          lastBackupAt={lastBackupAt}
-          onRefresh={refresh}
-          onSaveStreet={persistStreet}
-          onDeleteStreet={removeStreet}
-          onSavePpr={persistPpr}
-          onDeletePpr={removePpr}
         />
       )}
     </main>

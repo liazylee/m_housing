@@ -1,10 +1,10 @@
-# Athlone Home Assistant 架构与数据说明
+# HomeCompass（置业罗盘）架构与数据说明
 
 本文档说明当前项目如何组织、数据如何存储、API 如何读写，以及后续维护时应该从哪里入手。
 
 ## 1. 项目定位
 
-这是一个基于 Next.js 的个人买房决策辅助工具。它不抓取实时房源，不替代 surveyor、valuer、solicitor 或 lender。（看房录入提供 `/api/scrape` 的 Daft.ie 单房源手动解析辅助，按需解析用户给出的单个房源页，不做批量或定时抓取。）系统的核心目标是：
+这是一个基于 Next.js 的买房决策辅助工具。它不抓取实时房源，不替代 surveyor、valuer、solicitor 或 lender。（看房录入提供 `/api/scrape` 的 Daft.ie 单房源手动解析辅助，按需解析用户给出的单个房源页，不做批量或定时抓取。）系统的核心目标是：
 
 - 让预算情景可切换、可解释、可重算；
 - 让看房记录结构化，减少现场手写；
@@ -28,7 +28,7 @@ AUTH_SECRET=...        # Auth.js 会话签名密钥（openssl rand -base64 32）
 AUTH_INVITE_CODE=...   # 注册邀请码；留空时注册关闭
 ```
 
-默认 SQLite 文件：
+默认 SQLite 文件（历史文件名，保持不变以兼容既有部署）：
 
 ```text
 data/athlone-home-assistant.sqlite
@@ -45,8 +45,6 @@ SQLITE_DB_PATH=/absolute/path/to/app.sqlite npm run dev
 ```text
 app/
   api/
-    backup/
-    last-backup/
     listings/
       [id]/
     lookup/
@@ -77,16 +75,15 @@ components/
   shared/             # PprList（三处 PPR 对照的统一渲染）
   tabs/
     DashboardTab.tsx
-    ViewingTab.tsx    # 子视图壳：记录 / 榜单 / 红旗
+    ViewingTab.tsx    # 列表 → 详情两级壳（列表 = Watchlist，详情 = ListingEditor）
     StreetsTab.tsx
     MarketTab.tsx
-    SettingsTab.tsx   # 子视图壳：偏好与规则 / 预算情景 / 数据与备份
-    viewing/          # ListingEditor / ScrapePanel / Checklist / EvaluationCard / Watchlist / Flags
-    settings/         # RulesPanel / ScenariosPanel / DataPanel
+    SettingsTab.tsx   # 子视图壳：偏好与规则 / 预算情景 / 通勤与地点
+    viewing/          # ListingEditor / ScrapePanel / Checklist / EvaluationCard / Watchlist
+    settings/         # RulesPanel / ScenariosPanel / PlacesPanel
 
 lib/
   db.ts
-  backup.ts
   api.ts              # apiJson 与设置保存 helper
   format.ts           # money / percent / pretty
   options.ts          # 表单选项字典（含 region / grade）
@@ -106,7 +103,6 @@ lib/
     PprRepository.ts
     LookupRepository.ts
     MarketRepository.ts
-    BackupRepository.ts
   services/
     SettingsService.ts
     StreetService.ts
@@ -114,7 +110,6 @@ lib/
     PprService.ts
     PprRefreshService.ts
     MarketService.ts
-    BackupService.ts
     LookupService.ts
 
 docs/
@@ -124,7 +119,7 @@ docs/
 
 关键文件职责：
 
-- `app/page.tsx`：主工作台的编排层（约 300 行）。持有全部根状态（当前 tab 与子视图、语言、看房草稿、街道筛选条件）、8 个 TanStack Query 缓存和全部写入函数；各 tab 的渲染在 `components/tabs/*`。导航为 5 个顶级 tab：首页 / 看房（子视图：记录 · 榜单 · 红旗）/ 街道 / 行情 / 设置（子视图：偏好与规则 · 预算情景 · 数据与备份）；移动端导航固定在底部。跨 tab 跳转（新建看房、街道「用于看房」、首页状态卡）统一经根组件的 `openListingRecord()` 落到看房·记录子视图。行情 tab 展示 CSO 中位价曲线（区域可选全部 140 个 Eircode 区域或全爱尔兰汇总，叠加当前预算情景的绝对上限/舒适买入价参考线）、PPR 年度趋势图（范围可选 Athlone 镇 / 全爱尔兰 / 任一郡；中位价 + P25–P75 区间、成交量新旧拆分）和 PPR 分页浏览（仅本地两郡数据，全国表不存地址）；页内有"刷新 CSO 数据"和"刷新 PPR 数据"两个手动刷新按钮。图表为内联 SVG，无图表依赖。数据通过 TanStack Query 按模块懒加载（settings / params / streets / ppr / listings / lastBackup 各自一个缓存），写入后调用 `invalidateQueries()` 刷新。
+- `app/page.tsx`：主工作台的编排层（约 400 行）。持有全部根状态（当前 tab 与子视图、语言、看房草稿、街道筛选条件）、7 个 TanStack Query 缓存和全部写入函数；各 tab 的渲染在 `components/tabs/*`。导航为 3 个顶级 tab：首页 / 看房（列表 → 详情两级：默认是记录列表，点开进详情编辑器；红旗以列表徽章 + 评估卡内联下拉处理，列表可筛「仅看有红旗」）/ 设置（子视图：偏好与规则 · 预算情景 · 通勤与地点），另有 2 个不进底部导航、URL 可达的二级页：行情（从首页「市场行情」概览卡进入，返回回首页）和街道（从看房编辑器「浏览街道档案」进入，「用于看房」把街道写回当前草稿并返回编辑器；街道档案的新建/编辑/删除与 PPR 样本的补充/删除也在这里就地完成）。导航状态整体存 URL query（`tab` / `view` / `id` / `filter` / `sview`，经 `useSearchParams` + `router.push` 读写）：刷新不丢位置、浏览器前进后退可用；看房编辑器刷新后按 `id` 从已保存记录恢复（未保存的草稿修改不跨刷新）。跨 tab 跳转（新建看房、街道「用于看房」）统一经根组件的 `openListingRecord()` 落到看房详情编辑器；首页两张状态卡跳到记录列表（红旗卡带「仅看有红旗」筛选）。看房编辑器只默认展开基本信息，其余分组折叠并显示已填计数；抓取面板置顶；移动端有吸底结论条。行情 tab 展示 CSO 中位价曲线（区域可选全部 140 个 Eircode 区域或全爱尔兰汇总，叠加当前预算情景的绝对上限/舒适买入价参考线）、PPR 年度趋势图（范围可选 Athlone 镇 / 全爱尔兰 / 任一郡；中位价 + P25–P75 区间、成交量新旧拆分）和 PPR 分页浏览（仅本地两郡数据，全国表不存地址）；页内有"刷新 CSO 数据"和"刷新 PPR 数据"两个手动刷新按钮。图表为内联 SVG，无图表依赖。数据通过 TanStack Query 按模块懒加载（settings / params / streets / ppr / listings 各自一个缓存），写入后只失效受影响的 queryKey（如保存看房记录只失效 `listings`），全量 `invalidateQueries()` 仅用于加载失败后的重试按钮。看房草稿在根组件维护"已保存基线"做脏检查：新建/打开其他记录/街道页「用于看房」在会丢失未保存修改时先弹确认。
 - `app/providers.tsx`：客户端 `QueryClientProvider`，在 `layout.tsx` 中包裹整个应用。
 - `app/api/**/route.ts`：服务端 API。只负责 HTTP、解析参数、调用 Service，不含 SQL。
 - `lib/db.ts`：SQLite 连接、表结构、索引，以及 `meta` 键值读写（`getMeta`/`setMeta`）。
@@ -133,7 +128,6 @@ docs/
 - `lib/types.ts`：业务数据模型，是整个项目的数据契约。
 - `lib/seed.ts`：首次启动时写入 SQLite 的默认配置、街道样例、PPR 样例和空 Listing 模板。
 - `lib/valuation.ts`：预算、估价、评分、红旗和结论引擎。这里是纯函数，不直接读写数据库。
-- `lib/backup.ts`：客户端 JSON 导入导出 helper，内部调用 `/api/backup`。
 
 计算公式、参数含义和现实用途的中文说明见：
 
@@ -175,10 +169,9 @@ docs/
 4. 如果没有 seed，则写入：
    - `meta.buyerSetting`
    - `meta.generalParams`
-   - `meta.lastBackupAt`
    - `streets`
    - `ppr`
-5. 页面通过 TanStack Query 分别调用 `/api/settings`、`/api/params`、`/api/listings`、`/api/last-backup` 懒加载各模块数据；街道与 PPR 不再整表下载，而是根据"看房记录 + 当前草稿"用到的街道键，按需调用 `/api/streets?keys=...` 和 `/api/ppr?streetKeys=...`。
+5. 页面通过 TanStack Query 分别调用 `/api/settings`、`/api/params`、`/api/listings` 懒加载各模块数据；街道与 PPR 不再整表下载，而是根据"看房记录 + 当前草稿"用到的街道键，按需调用 `/api/streets?keys=...` 和 `/api/ppr?streetKeys=...`。
 6. 每条 listing 在页面中通过 `evaluateListing()` 实时生成展示结果；街道档案缺失的 listing 显示"街道档案缺失"，不再退回到任意街道估价。
 
 ### 登录与多用户
@@ -186,9 +179,9 @@ docs/
 - 根目录 `proxy.ts`（Next 16 的 middleware 替代）守卫所有路由：未登录访问页面重定向 `/login`，访问 `/api/*` 返回 JSON 401。公开例外：`/login`、`/register`、`/api/auth/*`、`/api/register` 和 PWA 壳资源（manifest/sw/icon）。
 - 认证配置拆两层：`auth.config.ts`（无 DB，供 proxy 打包）+ `auth.ts`（Credentials `authorize` 查库比对 bcrypt 哈希）。JWT session，`user.id`/`role` 写进 token。**`proxy.ts` 不得 import `lib/db.ts`**（native 模块不能进 proxy bundle）。
 - 注册走 `POST /api/register`（非 Auth.js）：校验 `AUTH_INVITE_CODE`（timingSafeEqual）、邮箱唯一、密码 ≥8 位。第一个注册账号 `role='owner'`，其余 `member`。
-- 数据归属：`listings`、`buyerSetting`、`generalParams`、`lastBackupAt` 每用户私有（`listings.user_id` 列 + `user_meta` 表）；`streets`、`ppr`、`ppr_national`、`cso_series` 全员共享。
+- 数据归属：`listings`、`buyerSetting`、`generalParams` 每用户私有（`listings.user_id` 列 + `user_meta` 表）；`streets`、`ppr`、`ppr_national`、`cso_series` 全员共享。
 - 存量迁移：`lib/db.ts` 启动时做幂等列迁移（`listings.user_id`，`''` 表示未认领），`claimLegacyData()` 在启动和 owner 注册时把未认领 listings 和 meta 里的旧设置移交 owner。
-- 私有路由（listings/settings/params/backup/last-backup）在 handler 里经 `lib/auth-helpers.ts` 的 `currentUserId()` 二次校验（含用户已删除检查）；共享路由只依赖 proxy 守卫。
+- 私有路由（listings/settings/params）在 handler 里经 `lib/auth-helpers.ts` 的 `currentUserId()` 二次校验（含用户已删除检查）；共享路由只依赖 proxy 守卫。
 
 ## 6. SQLite 数据结构
 
@@ -234,7 +227,7 @@ create table users (
   created_at text not null
 );
 
--- meta 的每用户版本：buyerSetting / generalParams / lastBackupAt。
+-- meta 的每用户版本：buyerSetting / generalParams。
 -- 全局键（seeded、streetCatalogVersion、csoMeta、poiSeedVersion、
 -- pprRefreshMeta…）仍在 meta。
 create table user_meta (
@@ -245,14 +238,14 @@ create table user_meta (
 );
 
 -- 共享兴趣点（校区/雇主/学校…）。可编辑；seed 三个（tus/ida/town_centre，
--- id 对齐 BuyerSetting.mainWorkplace）；进 JSON 备份。
+-- id 对齐 BuyerSetting.mainWorkplace）。
 create table pois (
   id text primary key,
   data text not null
 );
 
 -- 街道→POI 距离缓存（Nominatim 定位 + OSRM 车程 + 本地步行估算）。
--- 派生数据，可随时重算；不进 JSON 备份。街道坐标存在 StreetProfile JSON
+-- 派生数据，可随时重算。街道坐标存在 StreetProfile JSON
 -- 的可选 lat/lng 字段上（geocodeSource: nominatim|manual）。
 create table street_distances (
   street_key text not null,
@@ -263,7 +256,7 @@ create table street_distances (
 );
 
 -- 全国 PPR 轻量统计表：无地址、无街道匹配，仅供行情统计。
--- 由 scripts/import_ppr.py 建立/刷新；不进 JSON 备份（可随时从公开数据重建）。
+-- 由 scripts/import_ppr.py 建立/刷新；可随时从公开数据重建。
 create table ppr_national (
   id text primary key,
   county text not null,
@@ -276,8 +269,7 @@ create table ppr_national (
 
 -- CSO 序列缓存：HPM08 全部 140 个 Eircode 区域的 4 条中位价序列
 -- （median_all/median_ftb/median_new/median_existing）+ HPM09 全部 RPPI
--- 区域（series='rppi'）。每次 CSO 刷新整表替换；区域标签存 meta.csoMeta；
--- 不进 JSON 备份。
+-- 区域（series='rppi'）。每次 CSO 刷新整表替换；区域标签存 meta.csoMeta。
 create table cso_series (
   series text not null,
   area text not null,
@@ -291,7 +283,7 @@ create table cso_series (
 
 ## 7. API
 
-除 `/api/auth/*` 与 `/api/register` 外，所有接口都要求登录（`proxy.ts` 对未登录请求直接返回 401）。listings/settings/params/backup/last-backup 按当前登录用户读写；streets/ppr/market/lookup/scrape 为全员共享。
+除 `/api/auth/*` 与 `/api/register` 外，所有接口都要求登录（`proxy.ts` 对未登录请求直接返回 401）。listings/settings/params 按当前登录用户读写；streets/ppr/market/lookup/scrape 为全员共享。
 
 当前接口：
 
@@ -319,27 +311,23 @@ create table cso_series (
 - `POST /api/pois`：新增兴趣点。带 `lat/lng` 直接保存（manual）；只带地址则服务端经 Nominatim 定位（422 = 定位失败，前端转手动坐标输入）。
 - `PUT /api/pois/[id]` / `DELETE /api/pois/[id]`：更新/删除兴趣点；坐标变更或删除会级联清除该 POI 的距离缓存。
 - `GET /api/streets/[selectKey]/distances`：纯缓存读（永不外呼），返回该街道到每个 POI 的 `{straightM, driveM/driveMin(OSRM), walkM/walkMin(直线×1.3 @5km/h 估算), error?}`。
-- `POST /api/streets/[selectKey]/distances?force&regeocode`：计算并缓存。街道无坐标时先 Nominatim 定位（回退链：默认→bounded→按 region 映射县名；结果须落在 Athlone 边界框内），失败持久化 `geocodeFailedAt` 返回 422；OSRM 失败仍落直线+步行估算行（部分成功 200）。外部调用只在此处发生，遵守 Nominatim 1 req/s 政策，结果永久缓存。
+- `POST /api/streets/[selectKey]/distances?force&regeocode`：计算并缓存。街道无坐标时先 Nominatim 定位（回退链：默认→bounded→按 region 映射县名；结果须落在爱尔兰范围内），失败持久化 `geocodeFailedAt` 返回 422；OSRM 失败仍落直线+步行估算行（部分成功 200）。外部调用只在此处发生，遵守 Nominatim 1 req/s 政策，结果永久缓存。
 - `GET /api/lookup/streets?q=`：街道自动补全，仅返回 `{selectKey,name,region}`。
 - `GET /api/lookup/street-match?address=`：在街道名中找出现于地址文本的最长匹配，返回 `{selectKey|null}`（抓取后自动挂街道用）。
 - `GET /api/lookup/regions`：去重后的 region 列表。
 - `GET /api/lookup/street-grades`：街道评级枚举 `["S","A","B","C","Watch"]`。
 - `POST /api/scrape`：Daft.ie 单房源解析辅助。请求体传 `{url}`（仅接受 daft.ie 域名，服务端带浏览器 UA 抓取）或 `{html}`（用户从自己浏览器粘贴的页面源码，绕过 Daft 对服务端抓取的 Cloudflare 拦截）；解析页面内嵌的 `__NEXT_DATA__` JSON，返回 `address/listingPrice/bedrooms/bathrooms/propertyType/sqm/ber/description` 中能识别到的部分字段（面积按 ft² 自动换算 m²，BER/房型映射到表单选项值）。仅用于看房录入时手动预填单个房源，不是爬虫。
-- `GET /api/last-backup`：读取当前用户的上次备份时间 `{ lastBackupAt }`。
-- `GET /api/backup`：导出 JSON = 当前用户的私有数据（设置 + 看房记录）+ 完整共享 streets/ppr（让备份文件自包含）。
-- `POST /api/backup`：按 `merge` 或 `replace` 导入。私有部分写入当前用户；streets/ppr 一律合并 upsert；`replace` 只清空当前用户自己的 listings，不动共享表；导入的 listing id 若已属于其他用户则换新 UUID，不会抢占。
-
 分页/排序/搜索约定：`pageSize` 默认 20、上限 100（streets 沿用旧默认 10、上限 50）；`q=` 模糊搜索另接受 `limit=`（默认 10，自动补全场景用），适用于 `/api/streets?q=`、`/api/ppr?q=`、`/api/ppr?streetKey=`、`/api/lookup/streets?q=`；`order` 取 `asc`/`desc`，默认 `desc`；带 `search` 时用与 `q=` 相同的模糊评分，再在结果内分页。无参数的完整数组响应仅保留向后兼容；UI 已改为按需加载：街道/PPR 用 `keys=`/`streetKeys=` 批量取需要的行，数据页的总数用 `page=1&pageSize=1` 信封的 `total` 字段。
 
 ## 8. 数据管理
 
-设置 tab 的「数据与备份」子视图支持：
+数据维护就近放在使用它的页面：
 
-- 导出完整 JSON；
-- 导入完整 JSON，支持合并或替换；
-- 新增、编辑、删除街道档案；
-- 新增、编辑、删除 PPR 样本；
-- 看房记录可在“看房”页新增、保存和删除。
+- 街道档案在街道页维护：列表头「新建街道」，详情头「编辑街道」（编辑态含删除、可手动填坐标）；
+- PPR 样本在街道页详情的「PPR 对照」区块维护：「补充成交样本」（街道自动绑定、id 自动生成）与逐条删除；
+- 兴趣点（POI）在 设置 → 通勤与地点 维护；
+- 估价引擎参数（每平方米调整额 / 试探价折让 / 最高价弹性）收在 设置 → 偏好与规则 的「高级参数」折叠中；
+- 看房记录在“看房”页新增、保存和删除。
 
 ## 9. 核心模型
 
@@ -360,5 +348,4 @@ Unknown 是合法输入。未知面积、未知 BER、未知维修预算不会�
 - 如果字段需要查询排序，再在 `lib/db.ts` 中增加冗余列和索引，并在对应 Repository 里写查询；否则只存进 JSON `data` 即可。
 - SQL 只写在 `lib/repositories/*`，业务逻辑只写在 `lib/services/*`，API route 不写 SQL。
 - 修改估价、评分、红旗逻辑时优先改 `lib/valuation.ts`，不要把计算结果写入 SQLite。
-- 大批量数据导入可以先复用 `/api/backup` 的 JSON 格式；如果要支持 CSV，再新增专门的导入 API。
-
+- 大批量数据导入建议走专门脚本（参考 `scripts/import_ppr.py` 的模式），或按需新增专门的导入 API。

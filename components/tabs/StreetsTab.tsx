@@ -1,37 +1,56 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Save } from "lucide-react";
+import { Pencil, Plus, Save, Trash2 } from "lucide-react";
 import { useT } from "@/components/i18n";
 import { PprList } from "@/components/shared/PprList";
 import { StreetDistances } from "@/components/shared/StreetDistances";
 import { Metric } from "@/components/ui/metrics";
-import { NumberField, Select } from "@/components/ui/fields";
+import { NumberField, Select, TextField } from "@/components/ui/fields";
 import { apiJson } from "@/lib/api";
 import { money } from "@/lib/format";
 import { regionOptions, gradeOptions } from "@/lib/options";
+import { emptyPpr, emptyStreet } from "@/lib/seed";
 import type { PprComparable, StreetListResult, StreetProfile } from "@/lib/types";
+
+function parseCoord(text: string): number | undefined {
+  const value = Number(text.trim());
+  return text.trim() !== "" && Number.isFinite(value) ? value : undefined;
+}
 
 export function StreetsTab({
   filter,
   setFilter,
   onSaveStreet,
+  onDeleteStreet,
+  onSavePpr,
+  onDeletePpr,
   onPick
 }: {
   filter: { region: string; grade: string; beds: string; maxBudget: string };
   setFilter: (value: { region: string; grade: string; beds: string; maxBudget: string }) => void;
   onSaveStreet: (street: StreetProfile) => Promise<void>;
+  onDeleteStreet: (selectKey: string) => Promise<void>;
+  onSavePpr: (item: PprComparable) => Promise<void>;
+  onDeletePpr: (id: string) => Promise<void>;
   onPick: (streetKey: string) => void;
 }) {
   const t = useT();
   const s = t.streets;
+  const dp = t.data;
   const [selectedKey, setSelectedKey] = useState("");
   const [notesDraft, setNotesDraft] = useState("");
   const [page, setPage] = useState(1);
   const [streetPage, setStreetPage] = useState<StreetListResult>({ items: [], total: 0, page: 1, pageSize: 8 });
   const [selectedPpr, setSelectedPpr] = useState<PprComparable[]>([]);
+  const [pprRefresh, setPprRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  // Street maintenance state: non-null draft = edit form open (new or existing).
+  const [streetEdit, setStreetEdit] = useState<StreetProfile | null>(null);
+  const [editIsNew, setEditIsNew] = useState(false);
+  const [coordsText, setCoordsText] = useState({ lat: "", lng: "" });
+  const [pprAdd, setPprAdd] = useState<PprComparable | null>(null);
   const selectedStreet = streetPage.items.find((street) => street.selectKey === selectedKey) ?? streetPage.items[0];
   const totalPages = Math.max(1, Math.ceil(streetPage.total / streetPage.pageSize));
   const pageStart = streetPage.total === 0 ? 0 : (streetPage.page - 1) * streetPage.pageSize + 1;
@@ -69,6 +88,50 @@ export function StreetsTab({
     await loadStreetPage(streetPage.page);
   }
 
+  function openStreetEdit(street: StreetProfile, isNew: boolean) {
+    setStreetEdit(street);
+    setEditIsNew(isNew);
+    setCoordsText({
+      lat: street.lat != null ? String(street.lat) : "",
+      lng: street.lng != null ? String(street.lng) : ""
+    });
+  }
+
+  async function saveStreetEdit() {
+    if (!streetEdit) return;
+    const next: StreetProfile = {
+      ...streetEdit,
+      lat: parseCoord(coordsText.lat),
+      lng: parseCoord(coordsText.lng),
+      lastReviewedAt: new Date().toISOString().slice(0, 10)
+    };
+    await onSaveStreet(next);
+    setStreetEdit(null);
+    setSelectedKey(next.selectKey);
+    await loadStreetPage(streetPage.page);
+  }
+
+  async function deleteStreetEdit() {
+    if (!streetEdit || !window.confirm(dp.deleteConfirm)) return;
+    await onDeleteStreet(streetEdit.selectKey);
+    setStreetEdit(null);
+    setSelectedKey("");
+    await loadStreetPage(streetPage.page);
+  }
+
+  async function savePprAdd() {
+    if (!pprAdd) return;
+    await onSavePpr(pprAdd);
+    setPprAdd(null);
+    setPprRefresh((n) => n + 1);
+  }
+
+  async function deletePprItem(id: string) {
+    if (!window.confirm(dp.deleteConfirm)) return;
+    await onDeletePpr(id);
+    setPprRefresh((n) => n + 1);
+  }
+
   useEffect(() => {
     void loadStreetPage(page);
   }, [filter.region, filter.grade, filter.beds, filter.maxBudget, page]);
@@ -87,7 +150,7 @@ export function StreetsTab({
     void apiJson<PprComparable[]>(`/api/ppr?streetKey=${encodeURIComponent(selectedStreet.selectKey)}&limit=6`)
       .then(setSelectedPpr)
       .catch(() => setSelectedPpr([]));
-  }, [selectedStreet?.selectKey]);
+  }, [selectedStreet?.selectKey, pprRefresh]);
 
   return (
     <section className="grid gap-4">
@@ -103,6 +166,7 @@ export function StreetsTab({
           {error && <span className="ml-2 text-clay">{error}</span>}
         </div>
         <div className="flex items-center gap-2">
+          <button className="btn" onClick={() => openStreetEdit(emptyStreet(), true)}><Plus size={16} /> {dp.newStreet}</button>
           <button className="btn" disabled={loading || streetPage.page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>{s.prev}</button>
           <span className="min-w-16 text-center">{streetPage.page} / {totalPages}</span>
           <button className="btn" disabled={loading || streetPage.page >= totalPages} onClick={() => setPage((current) => Math.min(totalPages, current + 1))}>{s.next}</button>
@@ -129,7 +193,43 @@ export function StreetsTab({
         ))}
         {!loading && streetPage.items.length === 0 && <div className="panel text-sm text-ink/70">{s.noStreets}</div>}
         </div>
-        {selectedStreet && (
+        {streetEdit && (
+          <article className="panel">
+            <form
+              className="grid gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveStreetEdit();
+              }}
+            >
+              <h2 className="text-base font-semibold">{editIsNew ? dp.newStreet : `${dp.editStreet} · ${streetEdit.name}`}</h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <TextField label={dp.name} value={streetEdit.name} onChange={(name) => setStreetEdit({ ...streetEdit, name })} required />
+                <Select label={s.region} value={streetEdit.region} options={regionOptions} onChange={(region) => setStreetEdit({ ...streetEdit, region: region as StreetProfile["region"] })} />
+                <Select label={dp.grade} value={streetEdit.streetGrade} options={gradeOptions} onChange={(streetGrade) => setStreetEdit({ ...streetEdit, streetGrade: streetGrade as StreetProfile["streetGrade"] })} />
+                <NumberField label={dp.commuteMinutes} value={String(streetEdit.commuteMinutes)} onChange={(value) => setStreetEdit({ ...streetEdit, commuteMinutes: Number(value || 0) })} />
+                <NumberField label={dp.locationScore} value={String(streetEdit.locationScore)} onChange={(value) => setStreetEdit({ ...streetEdit, locationScore: Number(value || 0) })} />
+                <NumberField label={dp.bed3Low} value={String(streetEdit.bed3Low)} onChange={(value) => setStreetEdit({ ...streetEdit, bed3Low: Number(value || 0) })} />
+                <NumberField label={dp.bed3High} value={String(streetEdit.bed3High)} onChange={(value) => setStreetEdit({ ...streetEdit, bed3High: Number(value || 0) })} />
+                <NumberField label={dp.bed4Low} value={String(streetEdit.bed4Low)} onChange={(value) => setStreetEdit({ ...streetEdit, bed4Low: Number(value || 0) })} />
+                <NumberField label={dp.bed4High} value={String(streetEdit.bed4High)} onChange={(value) => setStreetEdit({ ...streetEdit, bed4High: Number(value || 0) })} />
+                <TextField label={dp.streetLat} value={coordsText.lat} onChange={(lat) => setCoordsText({ ...coordsText, lat })} />
+                <TextField label={dp.streetLng} value={coordsText.lng} onChange={(lng) => setCoordsText({ ...coordsText, lng })} />
+              </div>
+              <TextField label={dp.planningDetail} value={streetEdit.planningRiskDetail} onChange={(planningRiskDetail) => setStreetEdit({ ...streetEdit, planningRiskDetail })} />
+              <div className="flex flex-wrap gap-2">
+                <button className="btn btn-primary"><Save size={18} /> {dp.saveStreet}</button>
+                <button type="button" className="btn" onClick={() => setStreetEdit(null)}>{dp.cancel}</button>
+                {!editIsNew && (
+                  <button type="button" className="btn text-clay" onClick={() => void deleteStreetEdit()}>
+                    <Trash2 size={18} /> {dp.deleteStreet}
+                  </button>
+                )}
+              </div>
+            </form>
+          </article>
+        )}
+        {!streetEdit && selectedStreet && (
           <article className="panel">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
@@ -138,7 +238,10 @@ export function StreetsTab({
                   {selectedStreet.streetGrade} {s.grade} · {selectedStreet.region} · {s.lastReviewed} {selectedStreet.lastReviewedAt}
                 </p>
               </div>
-              <button className="btn btn-primary" onClick={() => onPick(selectedStreet.selectKey)}>{s.useForViewing}</button>
+              <div className="flex gap-2">
+                <button className="btn" onClick={() => openStreetEdit(selectedStreet, false)}><Pencil size={16} /> {dp.editStreet}</button>
+                <button className="btn btn-primary" onClick={() => onPick(selectedStreet.selectKey)}>{s.useForViewing}</button>
+              </div>
             </div>
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -164,10 +267,42 @@ export function StreetsTab({
             <StreetDistances streetKey={selectedStreet.selectKey} street={selectedStreet} className="mt-4 rounded-md bg-white p-3" />
 
             <div className="mt-4 rounded-md bg-white p-3 text-sm">
-              <h3 className="font-bold">{s.pprCompare}</h3>
-              <div className="mt-2">
-                <PprList items={selectedPpr} emptyText={s.noPpr} />
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-bold">{s.pprCompare}</h3>
+                <button type="button" className="btn" onClick={() => setPprAdd(emptyPpr(selectedStreet.selectKey))}>
+                  <Plus size={16} /> {dp.addPpr}
+                </button>
               </div>
+              <div className="mt-2">
+                <PprList items={selectedPpr} emptyText={s.noPpr} onDelete={(id) => void deletePprItem(id)} />
+              </div>
+              {pprAdd && (
+                <form
+                  className="mt-3 grid gap-3 rounded-md border border-ink/10 bg-paper p-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void savePprAdd();
+                  }}
+                >
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <TextField label={dp.address} value={pprAdd.address} onChange={(address) => setPprAdd({ ...pprAdd, address })} required />
+                    <TextField label={dp.date} type="date" value={pprAdd.date} onChange={(date) => setPprAdd({ ...pprAdd, date })} />
+                    <NumberField label={dp.pprPrice} value={pprAdd.price ? String(pprAdd.price) : ""} onChange={(value) => setPprAdd({ ...pprAdd, price: Number(value || 0) })} />
+                    <Select
+                      label={t.listing.bedrooms}
+                      value={String(pprAdd.bedrooms)}
+                      options={["unknown", "3", "4"]}
+                      labels={t.options.unknown}
+                      onChange={(value) => setPprAdd({ ...pprAdd, bedrooms: value === "unknown" ? "unknown" : Number(value) as PprComparable["bedrooms"] })}
+                    />
+                  </div>
+                  <TextField label={dp.notes} value={pprAdd.notes} onChange={(notes) => setPprAdd({ ...pprAdd, notes })} />
+                  <div className="flex flex-wrap gap-2">
+                    <button className="btn btn-primary"><Save size={16} /> {dp.savePpr}</button>
+                    <button type="button" className="btn" onClick={() => setPprAdd(null)}>{dp.cancel}</button>
+                  </div>
+                </form>
+              )}
             </div>
 
             <label className="field mt-4">

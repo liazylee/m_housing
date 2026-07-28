@@ -1,7 +1,7 @@
 {
-  "name": "Athlone Home Assistant",
-  "short_name": "HomeAid",
-  "description": "使用 SQLite 存储的 Athlone 买房辅助工具",
+  "name": "HomeCompass · 置业罗盘",
+  "short_name": "HomeCompass",
+  "description": "购房决策助手：预算护栏、结构化看房记录与可比成交证据",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#fffaf2",

@@ -28,6 +28,14 @@ const maxRecentPprSamples = 12;
 const pprVatExclusiveGrossUpRate = 0.135;
 const pprAnchorStrength = 3;
 const maxPprAnchorShare = 0.65;
+// Sales older than this never enter the reference: index ratios over such
+// spans (2-3x) turn crash-era or site/distressed prices into fake comparables.
+const maxPprSampleAgeDays = 8 * 365;
+// With enough samples, drop indexed prices this far off the sample median —
+// unflagged non-market sales (sites, partial interests) survive the
+// notFullMarketPrice filter and otherwise sway small averages.
+const pprOutlierMinSamples = 4;
+const pprOutlierMaxDeviation = 0.4;
 
 export function activeScenario(setting: BuyerSetting): BudgetScenario {
   return setting.scenarios.find((scenario) => scenario.key === setting.activeScenario) ?? setting.scenarios[0];
@@ -38,8 +46,15 @@ export function calculateBudget(scenario: BudgetScenario, price: number): Budget
     scenario.legalAndClosingCost + scenario.surveyCost + scenario.movingCost + scenario.furnitureBudget;
   const loanLimit = scenario.aipLoan / scenario.maxLtv;
   const usableCash = scenario.savings - transactionCosts - scenario.targetCashBuffer;
-  const cashLimit = usableCash / (1 - scenario.maxLtv + scenario.stampDutyRate);
-  const absoluteLimit = Math.max(0, Math.min(loanLimit, cashLimit));
+  // Up to loanLimit each euro of price needs (1 - LTV + stamp) cash; above it
+  // the loan is pinned at AIP, so every extra euro of price is cash-funded.
+  // The two segments are continuous at loanLimit.
+  const ltvBoundCashLimit = usableCash / (1 - scenario.maxLtv + scenario.stampDutyRate);
+  const cashLimit =
+    ltvBoundCashLimit <= loanLimit
+      ? ltvBoundCashLimit
+      : (usableCash + scenario.aipLoan) / (1 + scenario.stampDutyRate);
+  const absoluteLimit = Math.max(0, cashLimit);
   const comfortablePrice = Math.max(0, absoluteLimit - scenario.stretchAmount);
   const requiredLoanAtPrice = Math.min(scenario.aipLoan, price * scenario.maxLtv);
   const requiredDepositAtPrice = Math.max(0, price - requiredLoanAtPrice);
@@ -92,27 +107,35 @@ export function evaluateListing(
   const repairCost = listing.repairCost ?? 0;
   const propertyAdjustment = sqmAdjustment + valuationBase * percentageAdjustments - repairCost;
   const modelFairPrice = Math.max(0, valuationBase + propertyAdjustment);
-  const probePrice = Math.max(0, modelFairPrice - params.probePriceDiscount);
   const suggestedMaxPrice = Math.min(modelFairPrice + params.maxPriceElasticity, budget.absoluteLimit);
+  // Never suggest opening negotiations above the hard ceiling.
+  const probePrice = Math.max(0, Math.min(modelFairPrice - params.probePriceDiscount, suggestedMaxPrice));
   const listingGap = listing.listingPrice - modelFairPrice;
   const pprSampleCount = pprReference.usedCount;
   const hasEnoughPprEvidence =
     pprReference.usedCount >= minPprSamplesForAnchor && pprReference.totalWeight >= minPprEvidenceWeight;
+  // Without a maintained street band the anchor rests entirely on PPR, so weak
+  // PPR evidence means the fair/probe/max prices have no reliable basis.
+  const priceBasisReliable = hasEnoughPprEvidence || bandMid > 0;
   const flags = collectFlags(listing, street, setting, budget, hasEnoughPprEvidence, lang);
   const score = calculateScore(listing, street, setting.preferences);
   const grade = score >= 85 ? "A" : score >= 75 ? "B" : score >= 65 ? "C" : "D";
   const hasCritical = flags.some((flag) => flag.severity === "Critical");
   const hasHigh = flags.some((flag) => flag.severity === "High");
   const isWorthPrice = listing.listingPrice <= suggestedMaxPrice;
+  // Price-derived branches (priority review / proceed cautiously) only run on
+  // a reliable price basis; otherwise the evidence gap is the conclusion.
   const conclusion = hasCritical
     ? vm.conclusions.paused
-    : score >= 75 && !hasHigh && isWorthPrice
-      ? vm.conclusions.priorityReview
-      : score >= 65 && listingGap <= 10000
-        ? vm.conclusions.proceedCautiously
-        : !hasEnoughPprEvidence
-          ? vm.conclusions.insufficientInfo
-          : vm.conclusions.notPriority;
+    : !priceBasisReliable
+      ? vm.conclusions.insufficientInfo
+      : score >= 75 && !hasHigh && isWorthPrice
+        ? vm.conclusions.priorityReview
+        : score >= 65 && listingGap <= 10000
+          ? vm.conclusions.proceedCautiously
+          : !hasEnoughPprEvidence
+            ? vm.conclusions.insufficientInfo
+            : vm.conclusions.notPriority;
   const reasons = buildReasons(listing, street, budget, flags, lang);
   const nextStep = buildNextStep(flags, hasEnoughPprEvidence, lang);
 
@@ -136,7 +159,8 @@ export function evaluateListing(
     flags,
     pprSampleCount,
     pprEvidence: hasEnoughPprEvidence ? "Enough" : "Insufficient",
-    pprIndexed: indexLookup !== null
+    pprIndexed: indexLookup !== null,
+    priceBasisReliable
   };
 }
 
@@ -170,11 +194,12 @@ function calculatePprReference(
     ? exactBedrooms
     : [...exactBedrooms, ...unknownBedrooms];
   const recentSamples = candidateSamples
+    .filter((item) => pprRecencyWeight(item.date) > 0)
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, maxRecentPprSamples);
   const weighted = weightedAveragePpr(recentSamples, indexLookup);
 
-  return { referencePrice: weighted.price, usedCount: recentSamples.length, totalWeight: weighted.totalWeight };
+  return { referencePrice: weighted.price, usedCount: weighted.usedCount, totalWeight: weighted.totalWeight };
 }
 
 function calculateValuationAnchor(
@@ -206,20 +231,36 @@ function pprPriceForValuation(item: PprComparable, indexLookup: PriceIndexLookup
   return saleMonthIndex ? grossPrice * (indexLookup.latest / saleMonthIndex) : grossPrice;
 }
 
-function weightedAveragePpr(samples: PprComparable[], indexLookup: PriceIndexLookup | null): { price: number | null; totalWeight: number } {
+function weightedAveragePpr(
+  samples: PprComparable[],
+  indexLookup: PriceIndexLookup | null
+): { price: number | null; totalWeight: number; usedCount: number } {
   const weighted = samples
     .map((sample) => ({ price: pprPriceForValuation(sample, indexLookup), weight: pprRecencyWeight(sample.date) }))
     .filter((sample) => sample.weight > 0);
-  const totalWeight = weighted.reduce((sum, sample) => sum + sample.weight, 0);
-  if (totalWeight <= 0) return { price: null, totalWeight: 0 };
-  const price = weighted.reduce((sum, sample) => sum + sample.price * sample.weight, 0) / totalWeight;
-  return { price, totalWeight };
+  const kept = dropPprOutliers(weighted);
+  const totalWeight = kept.reduce((sum, sample) => sum + sample.weight, 0);
+  if (totalWeight <= 0) return { price: null, totalWeight: 0, usedCount: 0 };
+  const price = kept.reduce((sum, sample) => sum + sample.price * sample.weight, 0) / totalWeight;
+  return { price, totalWeight, usedCount: kept.length };
+}
+
+// Drop samples whose (indexed) price sits far off the sample median. Only
+// engages with enough samples for the median to mean something.
+function dropPprOutliers(samples: Array<{ price: number; weight: number }>): Array<{ price: number; weight: number }> {
+  if (samples.length < pprOutlierMinSamples) return samples;
+  const sorted = samples.map((sample) => sample.price).sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const median = sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+  if (median <= 0) return samples;
+  return samples.filter((sample) => Math.abs(sample.price - median) / median <= pprOutlierMaxDeviation);
 }
 
 function pprRecencyWeight(date: string): number {
   const soldAt = new Date(date);
   if (Number.isNaN(soldAt.getTime())) return 0;
   const ageDays = Math.max(0, (Date.now() - soldAt.getTime()) / 86_400_000);
+  if (ageDays > maxPprSampleAgeDays) return 0;
   if (ageDays <= 365) return 1;
   if (ageDays <= 730) return 0.5;
   return 0.1;

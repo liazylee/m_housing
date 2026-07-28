@@ -3,9 +3,10 @@ import "./globals.css";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = {
-  title: "Athlone Home Assistant",
-  description: "SQLite-backed home-buying assistant for Athlone",
-  manifest: "/manifest.json"
+  title: "HomeCompass · 置业罗盘",
+  description: "Home-buying decision assistant: budget guardrails, structured viewings and comparable-sales evidence",
+  manifest: "/manifest.json",
+  icons: { icon: "/icon.svg" }
 };
 
 export const viewport: Viewport = {

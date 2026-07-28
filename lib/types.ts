@@ -178,6 +178,10 @@ export interface ListingEvaluation {
   // True when PPR sample prices were indexed to the latest month via the
   // cached CSO RPPI series before averaging.
   pprIndexed: boolean;
+  // False when the street band is unmaintained AND PPR evidence is
+  // insufficient: fair/probe/max prices then have no reliable basis and the
+  // UI should not present them as actionable figures.
+  priceBasisReliable: boolean;
 }
 
 // One monthly point of a CSO market series ("2026-05" style month keys).
@@ -289,14 +293,3 @@ export type StreetListResult = { items: StreetProfile[]; total: number; page: nu
 export type PprListResult = { items: PprComparable[]; total: number; page: number; pageSize: number };
 export type StreetLookupItem = { selectKey: string; name: string; region: string };
 export type EvaluatedListing = { listing: Listing; street?: StreetProfile; evaluation: ListingEvaluation | null };
-
-export interface AppBackup {
-  exportedAt: string;
-  buyerSetting: BuyerSetting;
-  generalParams: GeneralParams;
-  streets: StreetProfile[];
-  ppr: PprComparable[];
-  listings: Listing[];
-  pois?: Poi[];
-  lastBackupAt?: string;
-}

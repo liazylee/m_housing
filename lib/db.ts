@@ -52,8 +52,8 @@ sqlite.exec(`
   create index if not exists idx_ppr_date on ppr(date);
 
   -- Slim nationwide PPR rows for market statistics only (no street matching,
-  -- no address). Populated/refreshed by scripts/import_ppr.py; excluded from
-  -- JSON backups because it is rebuildable from public data.
+  -- no address). Populated/refreshed by scripts/import_ppr.py; rebuildable
+  -- from public data.
   create table if not exists ppr_national (
     id text primary key,
     county text not null,
@@ -68,7 +68,7 @@ sqlite.exec(`
 
   -- Cached CSO series for every HPM08 Eircode area (median_all/median_ftb/
   -- median_new/median_existing) and every HPM09 RPPI region (series 'rppi').
-  -- Replaced wholesale on each manual CSO refresh; not part of JSON backups.
+  -- Replaced wholesale on each manual CSO refresh.
   create table if not exists cso_series (
     series text not null,
     area text not null,
@@ -90,8 +90,8 @@ sqlite.exec(`
     created_at text not null
   );
 
-  -- Per-user counterpart of the meta table (buyerSetting, generalParams,
-  -- lastBackupAt). Global keys (seeded, csoMeta, ...) stay in meta.
+  -- Per-user counterpart of the meta table (buyerSetting, generalParams).
+  -- Global keys (seeded, csoMeta, ...) stay in meta.
   create table if not exists user_meta (
     user_id text not null,
     key text not null,
@@ -100,14 +100,14 @@ sqlite.exec(`
   );
 
   -- Shared points of interest (campus, workplace, schools...). User-editable,
-  -- seeded once from lib/seed.ts; included in JSON backups.
+  -- seeded once from lib/seed.ts.
   create table if not exists pois (
     id text primary key,
     data text not null
   );
 
   -- Cached street->POI travel metrics (Nominatim + OSRM). Derived data,
-  -- rebuildable on demand; excluded from JSON backups like cso_series.
+  -- rebuildable on demand.
   create table if not exists street_distances (
     street_key text not null,
     poi_id text not null,
@@ -135,7 +135,7 @@ export function claimLegacyData() {
   if (!owner) return;
   sqlite.transaction(() => {
     sqlite.prepare("update listings set user_id = ? where user_id = ''").run(owner.id);
-    for (const key of ["buyerSetting", "generalParams", "lastBackupAt"]) {
+    for (const key of ["buyerSetting", "generalParams"]) {
       const legacy = sqlite.prepare("select value from meta where key = ?").get(key) as { value: string } | undefined;
       if (!legacy) continue;
       sqlite.prepare(`

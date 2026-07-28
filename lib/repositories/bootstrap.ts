@@ -27,7 +27,6 @@ export function ensureSeeded() {
     setMeta("streetCatalogVersion", streetCatalogVersion);
     setMeta("buyerSetting", defaultBuyerSetting);
     setMeta("generalParams", defaultGeneralParams);
-    setMeta("lastBackupAt", "");
     defaultStreets.forEach((street) => upsertStreet(street));
     defaultPpr.forEach((item) => upsertPpr(item));
   });

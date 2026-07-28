@@ -1,6 +1,6 @@
-# Athlone Home Assistant
+# HomeCompass · 置业罗盘
 
-基于 `Athlone_Home_Assistant_PRD_v4.md` 实现的买房辅助工具。它使用 Next.js API 和 SQLite 存储数据，用于 Athlone 看房、筛房、预算复盘和报价前证据核对。
+HomeCompass（置业罗盘）是一个购房决策辅助工具，基于 Next.js API 和 SQLite。当前数据覆盖爱尔兰 Athlone 及周边两郡（Westmeath / Roscommon），用于看房、筛房、预算复盘和报价前证据核对。（产品需求源自 `Athlone_Home_Assistant_PRD_v4.md`。）
 
 这个工具不做实时抓取，也不替代 surveyor、valuer、solicitor 或 lender。它的价值是让每套房都按同一套规则留下结构化证据：预算是否承受得住、街道价带是否合理、可比成交是否足够、红旗是否被认真处理。
 
@@ -38,22 +38,23 @@ npm run typecheck
 
 1. 首页选择预算情景：保守、基准或拉伸。
 2. 在设置页调整 AIP、存款、现金缓冲、偏好滑块和硬规则。
-3. 在街道页筛选目标街道，选择某条街进入看房记录。
-4. 在看房页录入地址、价格、BER、花园、翻修、停车、规划风险、维修预算等信息。
-5. 右侧实时查看模型合理价、试探价、建议最高价、剩余现金、评分、红旗和下一步。
-6. 在红旗页逐项标记“仍未核实 / 已核实 / 已接受风险 / 放弃”。
-7. 在榜单页查看 A/B 级或标星房源。
-8. 定期在备份页导出完整 JSON。
+3. 在看房页的记录列表点「新建看房」，粘贴 Daft 链接自动回填，或手动录入基本信息（需要时也可先在街道页选街道）。
+4. 需要补充时展开「房屋条件 / 现场观察 / 交易状态」等折叠分组继续录入。
+5. 实时查看结论、建议最高价、预算状态和红旗（手机上有吸底结论条，计算依据可展开）。
+6. 在评估卡内逐项把红旗标记为“仍未核实 / 已核实 / 已接受风险 / 放弃”，保存记录。
+7. 记录列表默认按等级/评分排序，红旗数显示为徽章，可切换「仅看有红旗」。
 
 ## 页面说明
 
-- 首页：预算驾驶舱，显示贷款上限、现金上限、绝对上限、舒适买入价、看房记录数量、未解决红旗数量和最近备份时间。
-- 街道：按区域、街道等级、房型价带和预算筛选 Street Profile。
-- 看房：现场录入 Listing，并实时生成预算、估价、评分、红旗和结论。
-- 红旗：集中处理所有 Listing 的风险项。
-- 榜单：显示 A/B 级或标星房源，辅助 shortlist。
-- 设置：修改预算情景、偏好滑块、硬规则和估价参数。
-- 数据：导出/导入完整 JSON，并维护街道档案和 PPR 样本。
+顶级导航只有三个：首页、看房、设置；街道与行情是二级页。
+
+- 首页：预算驾驶舱，显示贷款上限、现金上限、绝对上限、舒适买入价、看房记录数量、未解决红旗数量和「市场行情」概览卡（N37 最新中位价，点击进入行情页）。
+- 看房：列表 → 详情两级。列表按等级/评分排序、红旗数显示为徽章、可筛「仅看有红旗」；详情编辑器录入 Listing 并实时生成预算、估价、评分、红旗和结论，红旗在评估卡内就地处理。
+- 街道（二级页，从看房编辑器「浏览街道档案」进入）：按区域、街道等级、房型价带和预算筛选 Street Profile；「用于看房」把街道写回当前记录并返回编辑器；街道档案的新建/编辑/删除和 PPR 成交样本的补充/删除也在这里就地完成。
+- 行情（二级页，从首页行情卡进入）：CSO 中位价曲线、PPR 年度趋势和成交记录浏览。
+
+导航位置存在 URL 里（tab/view/id 等参数）：刷新不丢位置，浏览器前进后退可用。
+- 设置：偏好滑块与硬规则（估价引擎参数收在「高级参数」折叠）、预算情景、通勤与地点（POI 维护）。
 
 ## 数据怎么存
 
@@ -67,14 +68,14 @@ data/athlone-home-assistant.sqlite
 
 主要表：
 
-- `users` / `user_meta`：登录账号，以及每用户的预算设置、估价参数和最近备份时间。
+- `users` / `user_meta`：登录账号，以及每用户的预算设置和估价参数。
 - `meta`：全局键（seed 标记、CSO 缓存元数据等）。
 - `listings`：看房记录（每用户私有，`user_id` 列区分）。
 - `streets`：街道档案（全员共享）。
 - `ppr`：PPR 可比成交样本（全员共享）。
 - `pois` / `street_distances`：共享兴趣点（默认 TUS/IDA/镇中心）与街道到兴趣点的距离缓存（Nominatim 定位 + OSRM 车程；同街区算一次全员复用）。
 
-页面通过 `/api/listings`、`/api/streets`、`/api/ppr`、`/api/settings`、`/api/params` 和 `/api/backup` 读写数据（全部需要登录）。请使用数据页定期导出 JSON 备份；备份包含你自己的私有数据和共享的街道/PPR。
+页面通过 `/api/listings`、`/api/streets`、`/api/ppr`、`/api/settings` 和 `/api/params` 读写数据（全部需要登录）。如需备份，直接备份服务端的 SQLite 文件即可。
 
 ## 核心逻辑
 
@@ -114,7 +115,6 @@ data/athlone-home-assistant.sqlite
 - [lib/seed.ts](/home/stanley/jobs/m_housing/lib/seed.ts)：默认配置和样例数据。
 - [lib/valuation.ts](/home/stanley/jobs/m_housing/lib/valuation.ts)：预算、估价、评分、红旗和结论。
 - [lib/db.ts](/home/stanley/jobs/m_housing/lib/db.ts)：SQLite 连接、schema 与迁移。
-- [lib/backup.ts](/home/stanley/jobs/m_housing/lib/backup.ts)：客户端 JSON 备份 helper。
 
 ## 专业提示
 

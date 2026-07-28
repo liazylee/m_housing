@@ -4,7 +4,7 @@ import { getUserMeta, setUserMeta } from "../db";
 import type { BuyerSetting, GeneralParams } from "../types";
 import { defaultBuyerSetting, defaultGeneralParams } from "../seed";
 
-// Persistence for buyer settings, general params and backup bookkeeping.
+// Persistence for buyer settings and general params.
 // These live in the per-user user_meta table. No business logic.
 
 export function getBuyerSetting(userId: string): BuyerSetting {
@@ -21,12 +21,4 @@ export function getGeneralParams(userId: string): GeneralParams {
 
 export function saveGeneralParams(userId: string, params: GeneralParams) {
   setUserMeta(userId, "generalParams", params);
-}
-
-export function getLastBackupAt(userId: string): string {
-  return getUserMeta<string>(userId, "lastBackupAt") ?? "";
-}
-
-export function setLastBackupAt(userId: string, value: string) {
-  setUserMeta(userId, "lastBackupAt", value);
 }

@@ -33,7 +33,7 @@ export async function createPoi(input: { label?: unknown; address?: unknown; lat
     source = "manual";
   } else {
     const queries: GeocodeQuery[] = [{ q: address }];
-    if (!/athlone/i.test(address)) queries.push({ q: `${address}, Athlone, Ireland` });
+    if (!/ireland|éire/i.test(address)) queries.push({ q: `${address}, Ireland` });
     const resolved = await geocode(queries);
     if (!resolved) return { ok: false, code: "geocode_failed" };
     point = resolved;

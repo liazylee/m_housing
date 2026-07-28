@@ -1,5 +1,6 @@
 "use client";
 
+import { X } from "lucide-react";
 import { pretty } from "@/lib/format";
 
 export function TextField({ label, value, onChange, type = "text", required = false }: { label: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean }) {
@@ -27,7 +28,9 @@ export function SearchPicker<T>({
   results,
   onChange,
   onPick,
-  render
+  render,
+  selectedLabel,
+  onClear
 }: {
   label: string;
   value: string;
@@ -36,6 +39,10 @@ export function SearchPicker<T>({
   onChange: (value: string) => void;
   onPick: (item: T) => void;
   render: (item: T) => string;
+  // Current selection shown as a removable chip; without it the picked value
+  // only lives in the placeholder and the field looks empty.
+  selectedLabel?: string;
+  onClear?: () => void;
 }) {
   return (
     <div className="field min-w-0">
@@ -43,6 +50,16 @@ export function SearchPicker<T>({
         <span className="label">{label}</span>
         <input className="input" value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
       </label>
+      {selectedLabel && (
+        <div className="flex min-w-0 items-center gap-1 self-start rounded-md bg-moss/10 px-2 py-1 text-sm text-moss">
+          <span className="min-w-0 truncate font-medium">{selectedLabel}</span>
+          {onClear && (
+            <button type="button" className="shrink-0 rounded p-0.5 hover:bg-moss/15" onClick={onClear}>
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      )}
       {results.length > 0 && (
         <div className="grid max-h-56 gap-1 overflow-y-auto rounded-md border border-ink/10 bg-white p-1">
           {results.map((item, index) => (

@@ -5,17 +5,17 @@ import "server-only";
 // geocoding one street/POI at a time on explicit user action, sleeping between
 // fallback attempts and caching results indefinitely.
 
-const USER_AGENT = "AthloneHomeAssistant/1.0 (contact: software@idasoltd.com)";
+const USER_AGENT = "HomeCompass/1.0 (contact: software@idasoltd.com)";
 const NOMINATIM_BASE = "https://nominatim.openstreetmap.org";
 const OSRM_BASE = process.env.OSRM_BASE_URL ?? "https://router.project-osrm.org";
 const FETCH_TIMEOUT_MS = 8000;
 const NOMINATIM_GAP_MS = 1100;
 
-// Bias free-form searches towards Athlone (west/east bank both included).
-const ATHLONE_VIEWBOX = "-8.05,53.48,-7.85,53.36";
-// Accept-window around the town; rejects same-named streets elsewhere in
-// Ireland (e.g. Dublin) that slip past the viewbox bias.
-const ATHLONE_BOUNDS = { latMin: 53.3, latMax: 53.55, lngMin: -8.1, lngMax: -7.75 };
+// Bias free-form searches towards Ireland while still allowing nationwide POIs.
+const IRELAND_VIEWBOX = "-10.7,55.5,-5.3,51.2";
+// Accept-window for Ireland. countrycodes=ie does most of the filtering; this
+// guards against malformed or unexpected coordinates from the provider.
+const IRELAND_BOUNDS = { latMin: 51.2, latMax: 55.5, lngMin: -10.7, lngMax: -5.3 };
 
 export interface GeoPoint {
   lat: number;
@@ -31,13 +31,13 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function inAthloneBounds(point: GeoPoint): boolean {
-  return point.lat >= ATHLONE_BOUNDS.latMin && point.lat <= ATHLONE_BOUNDS.latMax
-    && point.lng >= ATHLONE_BOUNDS.lngMin && point.lng <= ATHLONE_BOUNDS.lngMax;
+function inIrelandBounds(point: GeoPoint): boolean {
+  return point.lat >= IRELAND_BOUNDS.latMin && point.lat <= IRELAND_BOUNDS.latMax
+    && point.lng >= IRELAND_BOUNDS.lngMin && point.lng <= IRELAND_BOUNDS.lngMax;
 }
 
 // Tries each query in order (1 req/s pacing) and returns the first result
-// inside the Athlone accept-window, or null when every attempt misses.
+// inside the Ireland accept-window, or null when every attempt misses.
 export async function geocode(queries: GeocodeQuery[]): Promise<GeoPoint | null> {
   for (let index = 0; index < queries.length; index += 1) {
     if (index > 0) await sleep(NOMINATIM_GAP_MS);
@@ -47,7 +47,7 @@ export async function geocode(queries: GeocodeQuery[]): Promise<GeoPoint | null>
       format: "jsonv2",
       limit: "1",
       countrycodes: "ie",
-      viewbox: ATHLONE_VIEWBOX,
+      viewbox: IRELAND_VIEWBOX,
       bounded: query.bounded ? "1" : "0"
     });
     try {
@@ -60,7 +60,7 @@ export async function geocode(queries: GeocodeQuery[]): Promise<GeoPoint | null>
       const results = await response.json() as Array<{ lat: string; lon: string }>;
       if (!results.length) continue;
       const point = { lat: Number(results[0].lat), lng: Number(results[0].lon) };
-      if (Number.isFinite(point.lat) && Number.isFinite(point.lng) && inAthloneBounds(point)) {
+      if (Number.isFinite(point.lat) && Number.isFinite(point.lng) && inIrelandBounds(point)) {
         return point;
       }
     } catch {

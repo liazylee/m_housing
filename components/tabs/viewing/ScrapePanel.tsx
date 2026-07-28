@@ -21,12 +21,14 @@ export function ScrapePanel({
   const l = t.listing;
   const [scraping, setScraping] = useState(false);
   const [scrapeError, setScrapeError] = useState("");
+  const [appliedMsg, setAppliedMsg] = useState("");
   const [showPaste, setShowPaste] = useState(false);
   const [pastedHtml, setPastedHtml] = useState("");
 
   const runScrape = async (payload: { url?: string; html?: string }) => {
     setScraping(true);
     setScrapeError("");
+    setAppliedMsg("");
     try {
       const patch = await apiJson<Partial<Listing>>("/api/scrape", {
         method: "POST",
@@ -42,6 +44,8 @@ export function ScrapePanel({
         }
       }
       onApply(patch, streetKey);
+      const filled = Object.values(patch).filter((value) => value != null && value !== "").length;
+      setAppliedMsg(`${l.scrapeApplied(filled)}${streetKey ? ` ${l.scrapeAppliedStreet}` : ""}`);
       return true;
     } catch {
       setScrapeError(l.scrapeError);
@@ -79,6 +83,7 @@ export function ScrapePanel({
         </button>
       </div>
       {scrapeError && <span className="mt-1 text-sm text-clay">{scrapeError}</span>}
+      {appliedMsg && <span className="mt-1 text-sm text-moss">{appliedMsg}</span>}
       <button type="button" className="mt-1 self-start text-sm text-ink/50 underline" onClick={() => setShowPaste((value) => !value)}>
         {l.pasteToggle}
       </button>
