@@ -8,7 +8,9 @@ import {
   Calculator,
   Home,
   LogOut,
-  Settings
+  Map,
+  Settings,
+  TrendingUp
 } from "lucide-react";
 import { signOut } from "next-auth/react";
 import { I18nContext } from "@/components/i18n";
@@ -249,7 +251,7 @@ function HomePage() {
       <main className="mx-auto grid max-w-6xl gap-3 p-4 text-sm">
         <div>{t.loading}</div>
         {loadError && (
-          <div className="rounded-md bg-clay/15 p-3 text-clay">
+          <div className="rounded-md border border-clay/30 bg-clay/15 p-3 text-clay">
             {loadError}
             <button className="btn ml-3" onClick={() => void refresh()}>{t.retry}</button>
           </div>
@@ -269,23 +271,71 @@ function HomePage() {
   const draftStreet = streets.find((item) => item.selectKey === draft.streetKey);
   const draftEvaluation = draftStreet ? evaluateListing(draft, draftStreet, setting, params, ppr, lang, priceIndex) : null;
 
+  const sideItem = (active: boolean) =>
+    `flex items-center gap-2.5 rounded-md px-3 py-2.5 text-sm font-semibold transition ${
+      active ? "bg-moss/15 text-moss shadow-glow-sm" : "text-ink/70 hover:bg-white/5 hover:text-ink"
+    }`;
+
   return (
     <I18nContext.Provider value={t}>
-    <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-4 p-3 pb-24 sm:p-5">
-      <header className="flex flex-col gap-3 rounded-lg bg-paper p-4 shadow-sm sm:flex-row sm:items-end sm:justify-between">
+    <div className="lg:pl-60">
+      {/* Desktop-only sidebar; below lg the original header + bottom tab bar take over. */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-ink/10 bg-paper/60 p-4 backdrop-blur-lg lg:flex">
+        <div className="px-3">
+          <p className="text-sm font-bold text-moss">{t.header.brand}</p>
+          <p className="mt-0.5 text-xs text-ink/50">{t.header.title}</p>
+        </div>
+        <nav className="mt-6 grid gap-1">
+          {tabs.map((item) => (
+            <button
+              key={item.key}
+              className={sideItem(tab === item.key)}
+              onClick={() => navigate({ tab: item.key === "dashboard" ? null : item.key })}
+            >
+              {item.icon}
+              {t.tabs[item.key]}
+            </button>
+          ))}
+        </nav>
+        <div className="mt-6 grid gap-1 border-t border-ink/10 pt-4">
+          <button className={sideItem(tab === "market")} onClick={() => navigate({ tab: "market" })}>
+            <TrendingUp size={18} />
+            {t.tabs.market}
+          </button>
+          <button className={sideItem(tab === "streets")} onClick={() => navigate({ tab: "streets" })}>
+            <Map size={18} />
+            {t.tabs.streets}
+          </button>
+        </div>
+        <div className="mt-auto grid gap-2 pt-6">
+          {userLabel && <p className="truncate px-1 text-xs text-ink/50" title={userLabel}>{userLabel}</p>}
+          <div className="flex gap-2">
+            <button className="btn min-h-9 flex-1 py-1.5" onClick={() => changeLang(lang === "en" ? "zh" : "en")}>{t.langName}</button>
+            <button
+              className="btn min-h-9 py-1.5"
+              title={userLabel ? `${t.auth.loggedInAs} ${userLabel}` : t.auth.logout}
+              onClick={() => void signOut({ callbackUrl: "/login" })}
+            >
+              <LogOut size={16} />
+            </button>
+          </div>
+        </div>
+      </aside>
+    <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-4 p-3 pb-24 sm:p-5 lg:pb-6">
+      <header className="panel flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between lg:items-center">
         <div>
-          <p className="text-sm font-semibold text-moss">{t.header.brand}</p>
-          <h1 className="text-xl font-bold tracking-normal sm:text-2xl">{t.header.title}</h1>
+          <p className="text-sm font-semibold text-moss lg:hidden">{t.header.brand}</p>
+          <h1 className="bg-gradient-to-r from-ink to-moss bg-clip-text text-xl font-bold tracking-normal text-transparent sm:text-2xl">{t.header.title}</h1>
           <p className="mt-1 hidden max-w-2xl text-sm text-ink/70 sm:block">
             {t.header.subtitle}
           </p>
         </div>
         <div className="flex items-end gap-2">
-          {userLabel && <span className="hidden pb-3 text-xs text-ink/60 sm:block">{userLabel}</span>}
+          {userLabel && <span className="hidden pb-3 text-xs text-ink/60 sm:block lg:hidden">{userLabel}</span>}
           <ScenarioSwitch setting={setting} onChange={async (next) => updateSetting(next, setSetting)} />
-          <button className="btn" onClick={() => changeLang(lang === "en" ? "zh" : "en")}>{t.langName}</button>
+          <button className="btn lg:hidden" onClick={() => changeLang(lang === "en" ? "zh" : "en")}>{t.langName}</button>
           <button
-            className="btn"
+            className="btn lg:hidden"
             title={userLabel ? `${t.auth.loggedInAs} ${userLabel}` : t.auth.logout}
             onClick={() => void signOut({ callbackUrl: "/login" })}
           >
@@ -294,7 +344,7 @@ function HomePage() {
         </div>
       </header>
 
-      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 gap-1 border-t border-ink/10 bg-paper p-1 pb-[env(safe-area-inset-bottom)] shadow-sm sm:static sm:gap-2 sm:rounded-lg sm:border sm:p-2">
+      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 gap-1 border-t border-ink/10 bg-paper/85 p-1 pb-[env(safe-area-inset-bottom)] shadow-panel backdrop-blur-lg sm:static sm:gap-2 sm:rounded-xl sm:border sm:p-2 lg:hidden">
         {tabs.map((item) => (
           <button
             key={item.key}
@@ -309,7 +359,7 @@ function HomePage() {
       </nav>
 
       {loadError && (
-        <div className="rounded-md bg-clay/15 p-3 text-sm text-clay">
+        <div className="rounded-md border border-clay/30 bg-clay/15 p-3 text-sm text-clay">
           {loadError}
           <button className="btn ml-3" onClick={() => void refresh()}>{t.retry}</button>
         </div>
@@ -397,6 +447,7 @@ function HomePage() {
         />
       )}
     </main>
+    </div>
     </I18nContext.Provider>
   );
 }
