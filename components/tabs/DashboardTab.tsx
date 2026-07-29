@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { useT } from "@/components/i18n";
-import { ExplainedMetric, Metric } from "@/components/ui/metrics";
+import { ExplainedMetric } from "@/components/ui/metrics";
 import { NumberField } from "@/components/ui/fields";
 import { money, percent } from "@/lib/format";
 import { activeScenario, calculateBudget } from "@/lib/valuation";
@@ -57,7 +57,23 @@ export function DashboardTab({
             <Plus size={18} /> {d.newViewing}
           </button>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <details className="group cursor-pointer rounded-lg border border-moss/25 bg-gradient-to-br from-moss/10 via-transparent to-transparent p-4 transition open:border-moss/50 hover:border-moss/40">
+          <summary className="list-none [&::-webkit-details-marker]:hidden">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="label">{d.comfortablePrice}</div>
+                <div className="mt-1 bg-gradient-to-r from-ink to-moss bg-clip-text text-4xl font-bold tracking-tight text-transparent sm:text-5xl">
+                  {money.format(budget.comfortablePrice)}
+                </div>
+              </div>
+              <span className="rounded-full border border-ink/15 px-2 py-0.5 text-xs font-bold text-ink/50 group-open:border-moss group-open:bg-moss group-open:text-abyss">?</span>
+            </div>
+          </summary>
+          <div className="mt-3 rounded-md bg-abyss/40 p-3 text-sm leading-6 text-ink/70">
+            {d.comfortableDetail(money.format(budget.absoluteLimit), money.format(scenario.stretchAmount), money.format(budget.comfortablePrice))}
+          </div>
+        </details>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
           <ExplainedMetric
             label={d.loanLimit}
             value={money.format(budget.loanLimit)}
@@ -73,13 +89,8 @@ export function DashboardTab({
             value={money.format(budget.absoluteLimit)}
             detail={d.absoluteLimitDetail(money.format(budget.loanLimit), money.format(budget.cashLimit), money.format(budget.absoluteLimit))}
           />
-          <ExplainedMetric
-            label={d.comfortablePrice}
-            value={money.format(budget.comfortablePrice)}
-            detail={d.comfortableDetail(money.format(budget.absoluteLimit), money.format(scenario.stretchAmount), money.format(budget.comfortablePrice))}
-          />
         </div>
-        <details open className="mt-4 rounded-md bg-white p-3">
+        <details open className="mt-4 rounded-md bg-white/5 p-3">
           <summary className="cursor-pointer text-base font-semibold">{d.probeCalcTitle}</summary>
           <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_1fr]">
             <NumberField label={d.probePriceLabel} value={probePrice} onChange={setProbePrice} />
@@ -99,18 +110,18 @@ export function DashboardTab({
       </div>
       <aside className="panel">
         <h2 className="text-base font-semibold">{d.recentStatus}</h2>
-        <div className="mt-4 grid gap-3">
-          <button type="button" className="text-left" onClick={onOpenShortlist}>
-            <Metric label={d.viewings} value={d.countListings(listings.length)} />
+        <div className="mt-4 grid gap-2">
+          <button type="button" className="metric flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-left" onClick={onOpenShortlist}>
+            <span className="label">{d.viewings}</span>
+            <span className="text-lg font-bold">{d.countListings(listings.length)}</span>
           </button>
-          <button type="button" className="text-left" onClick={onOpenFlags}>
-            <Metric label={d.openFlags} value={d.countFlags(openFlags.length)} />
+          <button type="button" className="metric flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-left" onClick={onOpenFlags}>
+            <span className="label">{d.openFlags}</span>
+            <span className={`text-lg font-bold ${openFlags.length > 0 ? "text-clay" : ""}`}>{d.countFlags(openFlags.length)}</span>
           </button>
-          <button type="button" className="text-left" onClick={onOpenMarket}>
-            <Metric
-              label={d.marketCard}
-              value={latestMedian?.value != null ? `${money.format(latestMedian.value)} (${latestMedian.month})` : d.marketCardEmpty}
-            />
+          <button type="button" className="metric flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-left" onClick={onOpenMarket}>
+            <span className="label">{d.marketCard}</span>
+            <span className="text-lg font-bold">{latestMedian?.value != null ? `${money.format(latestMedian.value)} (${latestMedian.month})` : d.marketCardEmpty}</span>
           </button>
         </div>
       </aside>
