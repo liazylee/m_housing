@@ -3,8 +3,10 @@
 @tailwind utilities;
 
 :root {
-  color: #18211f;
-  background: #f4efe6;
+  color: #e6edf7;
+  background: #060b16;
+  /* Native widgets (select popups, scrollbars, date pickers) render dark. */
+  color-scheme: dark;
 }
 
 * {
@@ -14,8 +16,17 @@
 body {
   min-height: 100vh;
   margin: 0;
-  background: #f4efe6;
+  background-color: #060b16;
+  /* Faint blueprint grid over two accent glows; all fixed so panels glide over it. */
+  background-image:
+    linear-gradient(rgba(230, 237, 247, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(230, 237, 247, 0.03) 1px, transparent 1px),
+    radial-gradient(55rem 40rem at 85% -10%, rgba(34, 211, 238, 0.1), transparent 60%),
+    radial-gradient(45rem 34rem at -15% 25%, rgba(99, 102, 241, 0.09), transparent 60%);
+  background-size: 42px 42px, 42px 42px, 100% 100%, 100% 100%;
+  background-attachment: fixed;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
 button,
@@ -23,11 +34,34 @@ input,
 select,
 textarea {
   font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: rgba(34, 211, 238, 0.35);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 8px;
+  background: rgba(230, 237, 247, 0.14);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(34, 211, 238, 0.45);
 }
 
 @layer components {
   .panel {
-    @apply rounded-lg border border-ink/10 bg-paper p-4 shadow-sm;
+    @apply rounded-xl border border-ink/10 bg-paper/80 p-4 shadow-panel backdrop-blur-md;
   }
 
   .field {
@@ -35,23 +69,23 @@ textarea {
   }
 
   .label {
-    @apply text-xs font-semibold uppercase tracking-normal text-ink/50;
+    @apply text-[11px] font-semibold uppercase tracking-wider text-ink/50;
   }
 
   .input {
-    @apply min-h-11 w-full min-w-0 rounded-md border border-ink/15 bg-white px-3 py-2 text-sm outline-none transition focus:border-moss focus:ring-2 focus:ring-moss/20;
+    @apply min-h-11 w-full min-w-0 rounded-md border border-ink/15 bg-white/5 px-3 py-2 text-sm outline-none transition placeholder:text-ink/30 focus:border-moss/70 focus:bg-moss/5 focus:ring-2 focus:ring-moss/25;
   }
 
   .btn {
-    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-ink/10 bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:border-moss hover:text-moss disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-ink/15 bg-white/5 px-3 py-2 text-sm font-semibold text-ink transition hover:border-moss/60 hover:text-moss disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-primary {
-    @apply border-moss bg-moss text-white hover:bg-moss/90 hover:text-white;
+    @apply border-moss/60 bg-gradient-to-br from-moss to-sky-500 text-abyss shadow-glow-sm hover:from-moss hover:to-sky-400 hover:text-abyss hover:shadow-glow;
   }
 
   .metric {
-    @apply rounded-md border border-ink/10 bg-white/90 p-3 transition hover:border-moss/50 hover:shadow-sm;
+    @apply rounded-md border border-ink/10 bg-white/5 p-3 transition hover:border-moss/40 hover:shadow-glow-sm;
   }
 
   .metric summary::-webkit-details-marker {

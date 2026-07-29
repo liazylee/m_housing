@@ -61,7 +61,7 @@ export function SearchPicker<T>({
         </div>
       )}
       {results.length > 0 && (
-        <div className="grid max-h-56 gap-1 overflow-y-auto rounded-md border border-ink/10 bg-white p-1">
+        <div className="grid max-h-56 gap-1 overflow-y-auto rounded-md border border-ink/10 bg-white/5 p-1">
           {results.map((item, index) => (
             <button
               key={`${render(item)}-${index}`}
@@ -110,7 +110,7 @@ export function CheckboxGroup({ label, values, options, labels, onChange }: { la
       <legend className="label">{label}</legend>
       <div className="grid gap-2 sm:grid-cols-3">
         {options.map((option) => (
-          <label key={option} className="flex items-center gap-2 rounded-md border border-ink/10 bg-white p-2 text-sm">
+          <label key={option} className="flex items-center gap-2 rounded-md border border-ink/10 bg-white/5 p-2 text-sm">
             <input
               type="checkbox"
               className="accent-moss"

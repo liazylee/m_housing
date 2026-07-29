@@ -1,6 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="24" fill="#2d5a4f"/>
-  <path d="M25 67 64 35l39 32v37a6 6 0 0 1-6 6H31a6 6 0 0 1-6-6Z" fill="#fffaf2"/>
-  <path d="M49 110V76h30v34" fill="#b65f3b"/>
-  <path d="M41 60h16v16H41zm30 0h16v16H71z" fill="#2d5a4f"/>
+  <defs>
+    <linearGradient id="house" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#0ea5e9"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="24" fill="#060b16"/>
+  <path d="M25 67 64 35l39 32v37a6 6 0 0 1-6 6H31a6 6 0 0 1-6-6Z" fill="url(#house)"/>
+  <path d="M49 110V76h30v34" fill="#060b16"/>
+  <path d="M41 60h16v16H41zm30 0h16v16H71z" fill="#060b16"/>
 </svg>

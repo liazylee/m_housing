@@ -258,15 +258,15 @@ export function StreetsTab({
               <Metric label={s.parking} value={s.parkingValue} />
             </div>
 
-            <div className="mt-4 rounded-md bg-white p-3 text-sm">
+            <div className="mt-4 rounded-md bg-white/5 p-3 text-sm">
               <h3 className="font-bold">{s.planningAndRoads}</h3>
               <p className="mt-1 text-ink/70">{s.riskTags}: {selectedStreet.planningRisk.join(" / ")}</p>
               <p className="mt-1 text-ink/70">{selectedStreet.planningRiskDetail || s.noPlanning}</p>
             </div>
 
-            <StreetDistances streetKey={selectedStreet.selectKey} street={selectedStreet} className="mt-4 rounded-md bg-white p-3" />
+            <StreetDistances streetKey={selectedStreet.selectKey} street={selectedStreet} className="mt-4 rounded-md bg-white/5 p-3" />
 
-            <div className="mt-4 rounded-md bg-white p-3 text-sm">
+            <div className="mt-4 rounded-md bg-white/5 p-3 text-sm">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-bold">{s.pprCompare}</h3>
                 <button type="button" className="btn" onClick={() => setPprAdd(emptyPpr(selectedStreet.selectKey))}>

@@ -107,7 +107,7 @@ export function ListingEditor({
   const transactionFilled = [draft.daysOnMarket != null, draft.viewingHeat !== "unknown", true].filter(Boolean).length;
   const notesFilled = [Boolean(draft.description?.trim()), Boolean(draft.personalNotes?.trim())].filter(Boolean).length;
   const foldedSection = (label: string, filled: number, total: number, children: React.ReactNode) => (
-    <details className="rounded-md border border-ink/10 bg-white p-3">
+    <details className="rounded-md border border-ink/10 bg-white/5 p-3">
       <summary className="cursor-pointer text-base font-semibold">
         {label} <span className="text-sm font-normal text-ink/50">{filled}/{total}</span>
       </summary>
@@ -270,14 +270,14 @@ export function ListingEditor({
         // form on small screens, so surface the conclusion while typing.
         <button
           type="button"
-          className="fixed inset-x-2 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-2 rounded-lg bg-moss px-3 py-2 text-sm text-white shadow-lg lg:hidden"
+          className="fixed inset-x-2 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-2 rounded-lg bg-moss px-3 py-2 text-sm text-abyss shadow-glow lg:hidden"
           onClick={() => evalRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
         >
           <span className="min-w-0 truncate font-semibold">{evaluation.conclusion}</span>
           <span className="shrink-0">
             {t.evaluation.suggestedMaxPrice}: {evaluation.priceBasisReliable ? money.format(evaluation.suggestedMaxPrice) : t.evaluation.noPriceBasis}
           </span>
-          <span className="shrink-0 rounded bg-white/20 px-1.5 py-0.5 font-semibold">🚩 {evaluation.flags.length}</span>
+          <span className="shrink-0 rounded bg-abyss/20 px-1.5 py-0.5 font-semibold">🚩 {evaluation.flags.length}</span>
         </button>
       )}
     </section>

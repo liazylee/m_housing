@@ -44,11 +44,11 @@ export function EvaluationCard({
         <Metric label={e.suggestedMaxPrice} value={priceValue(evaluation.suggestedMaxPrice)} />
         <Metric label={e.remainingCash} value={money.format(evaluation.budget.remainingCashAtPrice)} />
       </div>
-      <div className="mt-3 rounded-md bg-white p-3 text-sm">
+      <div className="mt-3 rounded-md bg-white/5 p-3 text-sm">
         <p><strong>{e.reasons}: </strong>{evaluation.reasons}</p>
         <p className="mt-1"><strong>{e.nextStep}: </strong>{evaluation.nextStep}</p>
       </div>
-      <details className="mt-3 rounded-md bg-white p-3">
+      <details className="mt-3 rounded-md bg-white/5 p-3">
         <summary className="cursor-pointer text-sm font-semibold">{e.calcDetails}</summary>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <Metric label={e.streetReferencePrice} value={money.format(evaluation.streetReferencePrice)} />

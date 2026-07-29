@@ -133,7 +133,7 @@ export function TrendChart({
       </svg>
       {hover !== null && (
         <div
-          className="pointer-events-none absolute top-2 z-10 rounded-md border border-ink/15 bg-white px-2.5 py-1.5 text-xs shadow-sm"
+          className="pointer-events-none absolute top-2 z-10 rounded-md border border-ink/15 bg-oat px-2.5 py-1.5 text-xs shadow-lg"
           style={{ left: `${(xAt(hover) / width) * 100}%`, transform: xAt(hover) > width / 2 ? "translateX(-105%)" : "translateX(8px)" }}
         >
           <div className="font-bold">{xLabels[hover]}</div>

@@ -30,13 +30,13 @@ export function PprList({
       {note && <p className="text-sm text-ink/50">{note}</p>}
       {items.map((item) =>
         variant === "row" ? (
-          <div key={item.id} className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-ink/10 bg-white p-2 text-sm">
+          <div key={item.id} className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-ink/10 bg-white/5 p-2 text-sm">
             <span className="min-w-0 flex-1 truncate font-semibold">{item.address}</span>
             <span className="text-ink/70">{item.date}</span>
             <span className="font-bold">{money.format(item.price)}</span>
           </div>
         ) : (
-          <div key={item.id} className="flex items-start justify-between gap-2 rounded-md border border-ink/10 bg-white p-3 text-sm">
+          <div key={item.id} className="flex items-start justify-between gap-2 rounded-md border border-ink/10 bg-white/5 p-3 text-sm">
             <div className="min-w-0">
               <div className="font-semibold">{item.address}</div>
               <div className="text-ink/70">{item.date} · {money.format(item.price)} · {item.bedrooms} {t.listing.beds}</div>

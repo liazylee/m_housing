@@ -32,7 +32,7 @@ export default function LoginPage() {
         <div className="flex items-start justify-between gap-2">
           <div>
             <p className="text-sm font-semibold text-moss">{t.header.brand}</p>
-            <h1 className="text-xl font-bold">{t.auth.loginTitle}</h1>
+            <h1 className="bg-gradient-to-r from-ink to-moss bg-clip-text text-xl font-bold text-transparent">{t.auth.loginTitle}</h1>
           </div>
           <button className="btn" onClick={toggle}>{t.langName}</button>
         </div>

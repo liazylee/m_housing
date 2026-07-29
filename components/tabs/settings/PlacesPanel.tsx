@@ -74,7 +74,7 @@ export function PlacesPanel() {
       <p className="text-sm text-ink/70">{p.note}</p>
       <div className="grid gap-2">
         {(poisQuery.data ?? []).map((poi) => (
-          <div key={poi.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-ink/10 bg-white px-3 py-2 text-sm">
+          <div key={poi.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-ink/10 bg-white/5 px-3 py-2 text-sm">
             <div className="min-w-0">
               <span className="font-semibold">{poi.label}</span>
               {poi.address && <span className="ml-2 text-ink/50">{poi.address}</span>}

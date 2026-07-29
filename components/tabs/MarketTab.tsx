@@ -241,7 +241,7 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
         </div>
         <div className="mt-3 grid gap-2">
           {(browse?.items ?? []).map((item) => (
-            <div key={item.id} className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-ink/10 bg-white p-2 text-sm">
+            <div key={item.id} className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border border-ink/10 bg-white/5 p-2 text-sm">
               <span className="min-w-0 flex-1 truncate font-semibold">{item.address}</span>
               <span className="text-ink/70">{item.date}</span>
               <span className="font-bold">{money.format(item.price)}</span>

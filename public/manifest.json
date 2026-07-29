@@ -4,8 +4,8 @@
   "description": "购房决策助手：预算护栏、结构化看房记录与可比成交证据",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#fffaf2",
-  "theme_color": "#2d5a4f",
+  "background_color": "#060b16",
+  "theme_color": "#060b16",
   "icons": [
     {
       "src": "/icon.svg",
