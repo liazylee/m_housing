@@ -36,16 +36,24 @@ function inIrelandBounds(point: GeoPoint): boolean {
     && point.lng >= IRELAND_BOUNDS.lngMin && point.lng <= IRELAND_BOUNDS.lngMax;
 }
 
+// The matched point plus which query in the fallback chain produced it, so
+// callers can attribute a source (exact name vs. coarser fallback) to the hit.
+export interface GeocodeHit extends GeoPoint {
+  queryIndex: number;
+}
+
 // Tries each query in order (1 req/s pacing) and returns the first result
 // inside the Ireland accept-window, or null when every attempt misses.
-export async function geocode(queries: GeocodeQuery[]): Promise<GeoPoint | null> {
+export async function geocode(queries: GeocodeQuery[]): Promise<GeocodeHit | null> {
   for (let index = 0; index < queries.length; index += 1) {
     if (index > 0) await sleep(NOMINATIM_GAP_MS);
     const query = queries[index];
     const params = new URLSearchParams({
       q: query.q,
+      // A few candidates per query: the right match may rank below an
+      // out-of-bounds namesake that limit=1 would have locked us onto.
       format: "jsonv2",
-      limit: "1",
+      limit: "3",
       countrycodes: "ie",
       viewbox: IRELAND_VIEWBOX,
       bounded: query.bounded ? "1" : "0"
@@ -58,10 +66,11 @@ export async function geocode(queries: GeocodeQuery[]): Promise<GeoPoint | null>
       });
       if (!response.ok) continue;
       const results = await response.json() as Array<{ lat: string; lon: string }>;
-      if (!results.length) continue;
-      const point = { lat: Number(results[0].lat), lng: Number(results[0].lon) };
-      if (Number.isFinite(point.lat) && Number.isFinite(point.lng) && inIrelandBounds(point)) {
-        return point;
+      for (const result of results) {
+        const point = { lat: Number(result.lat), lng: Number(result.lon) };
+        if (Number.isFinite(point.lat) && Number.isFinite(point.lng) && inIrelandBounds(point)) {
+          return { ...point, queryIndex: index };
+        }
       }
     } catch {
       // Timeout/network failure on one attempt: fall through to the next.

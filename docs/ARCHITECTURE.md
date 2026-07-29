@@ -246,7 +246,8 @@ create table pois (
 
 -- 街道→POI 距离缓存（Nominatim 定位 + OSRM 车程 + 本地步行估算）。
 -- 派生数据，可随时重算。街道坐标存在 StreetProfile JSON
--- 的可选 lat/lng 字段上（geocodeSource: nominatim|manual）。
+-- 的可选 lat/lng 字段上（geocodeSource: nominatim|ppr|approximate|manual，
+-- ppr=经该街道 PPR 成交地址定位，approximate=兜底 Athlone 镇中心近似）。
 create table street_distances (
   street_key text not null,
   poi_id text not null,
@@ -311,7 +312,7 @@ create table cso_series (
 - `POST /api/pois`：新增兴趣点。带 `lat/lng` 直接保存（manual）；只带地址则服务端经 Nominatim 定位（422 = 定位失败，前端转手动坐标输入）。
 - `PUT /api/pois/[id]` / `DELETE /api/pois/[id]`：更新/删除兴趣点；坐标变更或删除会级联清除该 POI 的距离缓存。
 - `GET /api/streets/[selectKey]/distances`：纯缓存读（永不外呼），返回该街道到每个 POI 的 `{straightM, driveM/driveMin(OSRM), walkM/walkMin(直线×1.3 @5km/h 估算), error?}`。
-- `POST /api/streets/[selectKey]/distances?force&regeocode`：计算并缓存。街道无坐标时先 Nominatim 定位（回退链：默认→bounded→按 region 映射县名；结果须落在爱尔兰范围内），失败持久化 `geocodeFailedAt` 返回 422；OSRM 失败仍落直线+步行估算行（部分成功 200）。外部调用只在此处发生，遵守 Nominatim 1 req/s 政策，结果永久缓存。
+- `POST /api/streets/[selectKey]/distances?force&regeocode`：计算并缓存。街道无坐标时先 Nominatim 定位，回退链逐级放宽：街道名→清洗掉 CJK 注记的街道名→带县名（优先 StreetProfile.county，缺失时按 region 映射）→该街道最近 PPR 成交地址（最多 2 条去重，geocodeSource 记 `ppr`）→兜底 "Athlone, Ireland" 镇中心（记 `approximate`，UI 显示近似提示并保留重新定位按钮）。每个查询取前 3 个候选中首个落在爱尔兰范围内的结果；仅当兜底也失败（地理编码服务不可达）才持久化 `geocodeFailedAt` 返回 422。OSRM 失败仍落直线+步行估算行（部分成功 200）。外部调用只在此处发生，查询间隔 1.1s 遵守 Nominatim 1 req/s 政策（单次请求最多 6 个查询），结果永久缓存。
 - `GET /api/lookup/streets?q=`：街道自动补全，仅返回 `{selectKey,name,region}`。
 - `GET /api/lookup/street-match?address=`：在街道名中找出现于地址文本的最长匹配，返回 `{selectKey|null}`（抓取后自动挂街道用）。
 - `GET /api/lookup/regions`：去重后的 region 列表。

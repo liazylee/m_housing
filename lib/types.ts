@@ -60,6 +60,8 @@ export interface StreetProfile {
   selectKey: string;
   name: string;
   region: Region;
+  // County recorded by the PPR import ("Westmeath"/"Roscommon"); curated rows may lack it.
+  county?: string;
   streetGrade: "S" | "A" | "B" | "C" | "Watch";
   locationScore: number;
   commuteScore: number;
@@ -68,7 +70,9 @@ export interface StreetProfile {
   lat?: number;
   lng?: number;
   geocodedAt?: string;
-  geocodeSource?: "nominatim" | "manual";
+  // "ppr" = located via a sold address on the street; "approximate" = fell
+  // back to the Athlone town centroid because nothing more precise matched.
+  geocodeSource?: "nominatim" | "ppr" | "approximate" | "manual";
   geocodeFailedAt?: string;
   typicalBuildEra: string[];
   typicalBER: string[];
@@ -283,6 +287,7 @@ export interface StreetDistanceItem {
 export interface StreetDistancesResult {
   streetKey: string;
   geo: { lat: number; lng: number } | null;
+  geocodeSource: StreetProfile["geocodeSource"] | null;
   geocodeFailedAt: string | null;
   items: StreetDistanceItem[];
   complete: boolean;
