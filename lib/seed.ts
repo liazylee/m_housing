@@ -1,5 +1,17 @@
 import type { BuyerSetting, GeneralParams, Listing, Poi, PprComparable, StreetProfile } from "./types";
 
+// crypto.randomUUID only exists in secure contexts (https / localhost); the
+// deployed site is served over plain http, where only getRandomValues is
+// available, so fall back to assembling a v4 UUID by hand.
+function safeUUID(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export const defaultBuyerSetting: BuyerSetting = {
   activeScenario: "conservative",
   mainWorkplace: "tus",
@@ -92,7 +104,7 @@ export const defaultPpr: PprComparable[] = [
 export const emptyListing = (): Listing => {
   const now = new Date().toISOString();
   return {
-    id: crypto.randomUUID(),
+    id: safeUUID(),
     streetKey: defaultStreets[0].selectKey,
     visitDate: new Date().toISOString().slice(0, 10),
     address: "",
@@ -142,7 +154,7 @@ export const emptyListing = (): Listing => {
 };
 
 export function emptyStreet(): StreetProfile {
-  const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID().slice(0, 8) : String(Date.now());
+  const id = safeUUID().slice(0, 8);
   return {
     selectKey: `new-street-${id}`,
     name: "",
@@ -171,7 +183,7 @@ export function emptyStreet(): StreetProfile {
 }
 
 export function emptyPpr(streetKey: string): PprComparable {
-  const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now());
+  const id = safeUUID();
   return {
     id: `ppr-${id}`,
     streetKey,

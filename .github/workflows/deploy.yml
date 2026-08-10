@@ -1,0 +1,58 @@
+name: Deploy to VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+        env:
+          # Auth.js 在构建期预渲染页面时要求 secret 存在；真实值只存在于
+          # 服务器的 /opt/homecompass/homecompass.env，运行时以那份为准。
+          AUTH_SECRET: ci-build-placeholder
+
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Upload build
+        run: |
+          rsync -az --delete --exclude=/data --exclude=/scripts \
+            .next/standalone/ "root@${{ secrets.VPS_HOST }}:/opt/homecompass/app/"
+          rsync -az --delete \
+            .next/static/ "root@${{ secrets.VPS_HOST }}:/opt/homecompass/app/.next/static/"
+          rsync -az \
+            public/ "root@${{ secrets.VPS_HOST }}:/opt/homecompass/app/public/"
+
+      - name: Restart and health check
+        run: |
+          ssh "root@${{ secrets.VPS_HOST }}" '
+            chown -R homecompass:homecompass /opt/homecompass/app &&
+            systemctl restart homecompass &&
+            sleep 3 &&
+            systemctl is-active homecompass &&
+            curl -sf -o /dev/null http://127.0.0.1:3000/login &&
+            echo "deploy OK"
+          '
