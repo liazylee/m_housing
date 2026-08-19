@@ -1,5 +1,14 @@
 import type { BudgetScenarioKey, BuyerSetting } from "./types";
 
+// Thrown for non-2xx responses; carries the status and, when the server
+// sent a JSON body, its fields (`existingKey` on a 409 duplicate street,
+// `current` on a 409 stale edit, `code` = the server's error string).
+export class ApiError extends Error {
+  constructor(public status: number, message: string, public existingKey?: string, public code?: string, public current?: unknown) {
+    super(message);
+  }
+}
+
 export async function apiJson<T = unknown>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...init,
@@ -14,7 +23,8 @@ export async function apiJson<T = unknown>(url: string, init?: RequestInit): Pro
     if (response.status === 401 && typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
       window.location.assign("/login");
     }
-    throw new Error(`API request failed: ${response.status}`);
+    const body = await response.json().catch(() => null) as { error?: string; existingKey?: string; current?: unknown } | null;
+    throw new ApiError(response.status, body?.error ? `${body.error} (${response.status})` : `API request failed: ${response.status}`, body?.existingKey, body?.error, body?.current);
   }
   return response.json() as Promise<T>;
 }

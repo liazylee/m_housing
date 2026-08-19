@@ -20,7 +20,8 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
   const queryClient = useQueryClient();
   const scenario = activeScenario(setting);
   const budget = calculateBudget(scenario, 0);
-  const [csoArea, setCsoArea] = useState("N37");
+  // Defaults follow the buyer's own area from Settings; "-" = All Ireland.
+  const [csoArea, setCsoArea] = useState(setting.csoArea || "-");
   const marketQuery = useQuery({
     queryKey: ["market", csoArea],
     placeholderData: keepPreviousData,
@@ -28,7 +29,10 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
   });
   const market = marketQuery.data ?? null;
   const hasCso = Boolean(market?.updatedAt);
-  const [scope, setScope] = useState("athlone");
+  // PPR statistics scope: national | county:<Name> | town:<County>/<Town>.
+  const [scopeCounty, setScopeCounty] = useState(setting.homeCounty || "All");
+  const [scopeTown, setScopeTown] = useState(setting.homeCounty && setting.homeTown ? setting.homeTown : "All");
+  const scope = scopeCounty === "All" ? "national" : scopeTown === "All" ? `county:${scopeCounty}` : `town:${scopeCounty}/${scopeTown}`;
   const statsQuery = useQuery({
     queryKey: ["ppr-stats", scope],
     placeholderData: keepPreviousData,
@@ -61,12 +65,12 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
   }
   const countiesQuery = useQuery({ queryKey: ["counties"], queryFn: () => apiJson<string[]>("/api/lookup/counties") });
   const counties = countiesQuery.data ?? [];
-  const scopeOptions = ["athlone", "national", ...counties.map((county) => `county:${county}`)];
-  const scopeLabels: Record<string, string> = {
-    athlone: m.scopeAthlone,
-    national: m.scopeNational,
-    ...Object.fromEntries(counties.map((county) => [`county:${county}`, county]))
-  };
+  const townsQuery = useQuery({
+    queryKey: ["ppr-towns", scopeCounty],
+    enabled: scopeCounty !== "All",
+    queryFn: () => apiJson<string[]>(`/api/lookup/towns?county=${encodeURIComponent(scopeCounty)}&from=ppr`)
+  });
+  const scopeTowns = scopeCounty === "All" ? [] : townsQuery.data ?? [];
   const [refreshingPpr, setRefreshingPpr] = useState(false);
   const [pprRefreshMessage, setPprRefreshMessage] = useState("");
   const [pprRefreshError, setPprRefreshError] = useState("");
@@ -189,7 +193,10 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
             {pprRefreshError && <p className="mt-1 text-sm text-clay">{pprRefreshError}</p>}
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            <Select label={m.scopeLabel} value={scope} options={scopeOptions} labels={scopeLabels} onChange={setScope} />
+            <Select label={m.scopeLabel} value={scopeCounty} options={["All", ...counties]} labels={{ All: m.scopeNational }} onChange={(county) => { setScopeCounty(county); setScopeTown("All"); }} />
+            {scopeCounty !== "All" && (
+              <Select label={m.scopeTown} value={scopeTown} options={["All", ...scopeTowns]} labels={{ All: m.scopeAllTowns }} onChange={setScopeTown} />
+            )}
             <div className="text-right">
               <button className="btn" onClick={() => void refreshPpr()} disabled={refreshingPpr}>
                 <RefreshCw size={16} /> {refreshingPpr ? m.refreshingPpr : m.refreshPpr}

@@ -11,14 +11,14 @@ export type PoiResult =
   | { ok: true; poi: Poi }
   | { ok: false; code: "invalid" | "geocode_failed" | "not_found" };
 
-export function getPois(): Poi[] {
+export function getPois(userId: string): Poi[] {
   ensureSeeded();
-  return PoiRepository.getPois();
+  return PoiRepository.getPois(userId);
 }
 
 // With explicit coordinates the POI is stored as-is (source "manual");
 // otherwise the address is geocoded server-side at creation time.
-export async function createPoi(input: { label?: unknown; address?: unknown; lat?: unknown; lng?: unknown }): Promise<PoiResult> {
+export async function createPoi(input: { label?: unknown; address?: unknown; lat?: unknown; lng?: unknown }, userId: string): Promise<PoiResult> {
   ensureSeeded();
   const label = typeof input.label === "string" ? input.label.trim() : "";
   const address = typeof input.address === "string" ? input.address.trim() : "";
@@ -42,6 +42,7 @@ export async function createPoi(input: { label?: unknown; address?: unknown; lat
 
   const poi: Poi = {
     id: `poi-${randomUUID().slice(0, 8)}`,
+    userId,
     label,
     address,
     lat: point.lat,
@@ -53,10 +54,10 @@ export async function createPoi(input: { label?: unknown; address?: unknown; lat
   return { ok: true, poi };
 }
 
-export function updatePoi(id: string, input: { label?: unknown; address?: unknown; lat?: unknown; lng?: unknown }): PoiResult {
+export function updatePoi(id: string, input: { label?: unknown; address?: unknown; lat?: unknown; lng?: unknown }, userId: string): PoiResult {
   ensureSeeded();
   const existing = PoiRepository.getPoi(id);
-  if (!existing) return { ok: false, code: "not_found" };
+  if (!existing || existing.userId !== userId) return { ok: false, code: "not_found" };
   const next: Poi = {
     ...existing,
     label: typeof input.label === "string" && input.label.trim() ? input.label.trim() : existing.label,
@@ -75,9 +76,10 @@ export function updatePoi(id: string, input: { label?: unknown; address?: unknow
   return { ok: true, poi: next };
 }
 
-export function deletePoi(id: string): boolean {
+export function deletePoi(id: string, userId: string): boolean {
   ensureSeeded();
-  if (!PoiRepository.getPoi(id)) return false;
+  const existing = PoiRepository.getPoi(id);
+  if (!existing || existing.userId !== userId) return false;
   PoiRepository.deletePoi(id);
   deleteDistancesForPoi(id);
   return true;

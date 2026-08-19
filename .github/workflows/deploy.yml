@@ -45,6 +45,8 @@ jobs:
             .next/static/ "root@${{ secrets.VPS_HOST }}:/opt/homecompass/app/.next/static/"
           rsync -az \
             public/ "root@${{ secrets.VPS_HOST }}:/opt/homecompass/app/public/"
+          rsync -az --delete \
+            scripts/ "root@${{ secrets.VPS_HOST }}:/opt/homecompass/app/scripts/"
 
       - name: Restart and health check
         run: |

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -17,7 +17,8 @@ import { I18nContext } from "@/components/i18n";
 import { DashboardTab } from "@/components/tabs/DashboardTab";
 import { MarketTab } from "@/components/tabs/MarketTab";
 import { SettingsTab, type SettingsView } from "@/components/tabs/SettingsTab";
-import { StreetsTab } from "@/components/tabs/StreetsTab";
+import { StreetsTab, type StreetFilter } from "@/components/tabs/StreetsTab";
+import { RPPI_NATIONAL_HOUSES, rppiRegionForCounty } from "@/lib/rppi";
 import { ViewingTab, type ViewingFilter, type ViewingView } from "@/components/tabs/ViewingTab";
 import { ScenarioSwitch } from "@/components/ui/ScenarioSwitch";
 import { apiJson, updateSetting } from "@/lib/api";
@@ -85,7 +86,10 @@ function HomePage() {
   const [draft, setDraft] = useState<Listing | null>(null);
   // Snapshot of the draft as last loaded/saved; diverging from it means unsaved edits.
   const [draftBaseline, setDraftBaseline] = useState("");
-  const [streetFilter, setStreetFilter] = useState({ region: "All", grade: "Watch", beds: "3", maxBudget: "" });
+  const [streetFilter, setStreetFilter] = useState<StreetFilter>({ county: "All", town: "All", grade: "Watch", beds: "3", maxBudget: "" });
+  // Streets page opens on the buyer's own county/town (from Settings) until
+  // they change the filter themselves.
+  const streetFilterSeeded = useRef(false);
   const t = messages[lang];
   const queryClient = useQueryClient();
 
@@ -97,12 +101,20 @@ function HomePage() {
   // Auth.js built-in session endpoint; display-only, so no SessionProvider.
   const sessionQuery = useQuery({
     queryKey: ["session"],
-    queryFn: () => apiJson<{ user?: { name?: string | null; email?: string | null } } | null>("/api/auth/session")
+    queryFn: () => apiJson<{ user?: { name?: string | null; email?: string | null; role?: string } } | null>("/api/auth/session")
   });
   const userLabel = sessionQuery.data?.user?.name || sessionQuery.data?.user?.email || "";
+  const isOwner = sessionQuery.data?.user?.role === "owner";
 
   const setting = settingQuery.data ?? null;
   const params = paramsQuery.data ?? null;
+  useEffect(() => {
+    if (!setting || streetFilterSeeded.current) return;
+    streetFilterSeeded.current = true;
+    if (setting.homeCounty) {
+      setStreetFilter((current) => ({ ...current, county: setting.homeCounty as string, town: setting.homeTown || "All" }));
+    }
+  }, [setting]);
   const listings = useMemo(() => listingsQuery.data ?? [], [listingsQuery.data]);
 
   // Streets and PPR are only fetched for the street keys actually in use
@@ -133,9 +145,18 @@ function HomePage() {
   // Only a SUCCESSFUL, non-placeholder streets response that lacks a key
   // proves the street profile is really gone; anything earlier is loading.
   const streetsReady = neededStreetKeys.length === 0 || (streetsQuery.isSuccess && !streetsQuery.isPlaceholderData);
-  // Cached CSO extract; the RPPI series indexes old PPR comparables to today.
-  const marketQuery = useQuery({ queryKey: ["market"], queryFn: () => apiJson<MarketSnapshot>("/api/market") });
-  const priceIndex = marketQuery.data?.rppiMidlandHouses ?? null;
+  // Cached CSO extract for the buyer's own area (dashboard card); the RPPI
+  // series index old PPR comparables to today per street county.
+  const csoArea = settingQuery.data?.csoArea || "-";
+  const marketQuery = useQuery({
+    queryKey: ["market", csoArea],
+    queryFn: () => apiJson<MarketSnapshot>(`/api/market?area=${encodeURIComponent(csoArea)}`)
+  });
+  const priceIndexFor = (street: StreetProfile) => {
+    const houses = marketQuery.data?.rppiHouses;
+    if (!houses) return null;
+    return houses[rppiRegionForCounty(street.county)] ?? houses[RPPI_NATIONAL_HOUSES] ?? null;
+  };
   const setSetting = (next: BuyerSetting) => queryClient.setQueryData(["settings"], next);
   const setParams = (next: GeneralParams) => queryClient.setQueryData(["params"], next);
   const loadError = [settingQuery, paramsQuery, streetsQuery, pprQuery, listingsQuery].some((query) => query.isError)
@@ -220,12 +241,14 @@ function HomePage() {
     await invalidate("listings");
   }
 
-  async function persistStreet(street: StreetProfile) {
-    await apiJson<StreetProfile>("/api/streets", {
-      method: "PUT",
+  // New streets (no key yet) are POSTed and the server assigns the key.
+  async function persistStreet(street: StreetProfile): Promise<StreetProfile> {
+    const saved = await apiJson<StreetProfile>("/api/streets", {
+      method: street.selectKey ? "PUT" : "POST",
       body: JSON.stringify(street)
     });
     await invalidate("streets", "streets-total");
+    return saved;
   }
 
   async function removeStreet(selectKey: string) {
@@ -233,17 +256,18 @@ function HomePage() {
     await invalidate("streets", "streets-total");
   }
 
+  // Sample writes also move the street's PPR default band, so streets reload too.
   async function persistPpr(item: PprComparable) {
     await apiJson<PprComparable>("/api/ppr", {
       method: "PUT",
       body: JSON.stringify(item)
     });
-    await invalidate("ppr", "ppr-total");
+    await invalidate("ppr", "ppr-total", "streets", "streets-total");
   }
 
   async function removePpr(id: string) {
     await apiJson(`/api/ppr/${encodeURIComponent(id)}`, { method: "DELETE" });
-    await invalidate("ppr", "ppr-total");
+    await invalidate("ppr", "ppr-total", "streets", "streets-total");
   }
 
   if (!setting || !params || !draft) {
@@ -266,10 +290,10 @@ function HomePage() {
   // as "not evaluable" instead of being silently valued against another street.
   const evaluations: EvaluatedListing[] = listings.map((item) => {
     const street = streets.find((candidate) => candidate.selectKey === item.streetKey);
-    return { listing: item, street, evaluation: street ? evaluateListing(item, street, setting, params, ppr, lang, priceIndex) : null };
+    return { listing: item, street, evaluation: street ? evaluateListing(item, street, setting, params, ppr, lang, priceIndexFor(street)) : null };
   });
   const draftStreet = streets.find((item) => item.selectKey === draft.streetKey);
-  const draftEvaluation = draftStreet ? evaluateListing(draft, draftStreet, setting, params, ppr, lang, priceIndex) : null;
+  const draftEvaluation = draftStreet ? evaluateListing(draft, draftStreet, setting, params, ppr, lang, priceIndexFor(draftStreet)) : null;
 
   const sideItem = (active: boolean) =>
     `flex items-center gap-2.5 rounded-md px-3 py-2.5 text-sm font-semibold transition ${
@@ -411,6 +435,7 @@ function HomePage() {
             onDeleteStreet={removeStreet}
             onSavePpr={persistPpr}
             onDeletePpr={removePpr}
+            isOwner={isOwner}
             onPick={(streetKey) => {
               // Writing into the current draft, not replacing it: only confirm
               // when a different street would be overwritten.

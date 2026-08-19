@@ -160,8 +160,30 @@ export function evaluateListing(
     pprSampleCount,
     pprEvidence: hasEnoughPprEvidence ? "Enough" : "Insufficient",
     pprIndexed: indexLookup !== null,
-    priceBasisReliable
+    priceBasisReliable,
+    areaReference: pickAreaReference(street)
   };
+}
+
+// Reference-only band for the evaluation card when the price basis is thin:
+// the street's own PPR band when it has enough sales, else the town's, else
+// the county's. Purely informational (never an anchor).
+const minAreaReferenceSamples = 3;
+
+function pickAreaReference(street: StreetProfile): ListingEvaluation["areaReference"] {
+  const streetStats = street.pprStats;
+  if (streetStats && streetStats.count >= minAreaReferenceSamples && streetStats.median !== null) {
+    return { level: "street", label: street.name, stats: streetStats };
+  }
+  const town = street.areaStats?.town;
+  if (town && town.count >= minAreaReferenceSamples && town.median !== null) {
+    return { level: "town", label: town.label ?? street.town, stats: town };
+  }
+  const county = street.areaStats?.county;
+  if (county && county.count >= minAreaReferenceSamples && county.median !== null) {
+    return { level: "county", label: county.label ?? street.county, stats: county };
+  }
+  return null;
 }
 
 // Month ("2026-05") -> index value, plus the latest available value. Built

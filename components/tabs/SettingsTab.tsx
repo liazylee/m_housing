@@ -40,7 +40,7 @@ export function SettingsTab({
         <RulesPanel setting={setting} params={params} onSaveSetting={onSaveSetting} onSaveParams={onSaveParams} />
       )}
       {view === "scenarios" && <ScenariosPanel setting={setting} onSaveSetting={onSaveSetting} />}
-      {view === "places" && <PlacesPanel />}
+      {view === "places" && <PlacesPanel setting={setting} onSaveSetting={onSaveSetting} />}
     </section>
   );
 }

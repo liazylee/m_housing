@@ -42,5 +42,4 @@ export const optionSets = {
   ]
 };
 
-export const regionOptions = ["Coosan", "East Bank", "West Bank", "Monksland", "Other"];
 export const gradeOptions = ["S", "A", "B", "C", "Watch"];

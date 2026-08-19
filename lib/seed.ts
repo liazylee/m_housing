@@ -1,4 +1,5 @@
 import type { BuyerSetting, GeneralParams, Listing, Poi, PprComparable, StreetProfile } from "./types";
+import { buildStreetKey } from "./streetKey";
 
 // crypto.randomUUID only exists in secure contexts (https / localhost); the
 // deployed site is served over plain http, where only getRandomValues is
@@ -50,7 +51,7 @@ export const defaultGeneralParams: GeneralParams = {
   maxPriceElasticity: 5000
 };
 
-// Seed POIs; ids match the BuyerSetting.mainWorkplace enum. Coordinates
+// Seed POIs for the owner account ("tus" is the default mainWorkplace). Coordinates
 // verified against Nominatim 2026-07 (the campus is still mapped in OSM under
 // its pre-TUS name "Athlone Institute of Technology").
 export const defaultPois: Poi[] = [
@@ -58,6 +59,12 @@ export const defaultPois: Poi[] = [
   { id: "ida", label: "IDA Business & Technology Park", address: "Garrycastle, Athlone", lat: 53.41830, lng: -7.89680, source: "seed", createdAt: "2026-07-27T00:00:00.000Z" },
   { id: "town_centre", label: "Athlone Town Centre", address: "Athlone, Co. Westmeath", lat: 53.42284, lng: -7.94259, source: "seed", createdAt: "2026-07-27T00:00:00.000Z" }
 ];
+
+// Curated Athlone starter catalog. The first argument of street() is the
+// pre-2026-08 key; profiles now carry the nationwide
+// `<county>--<town>--<street>` key and the old one is kept only so the boot
+// migration can rename rows in existing databases (see lib/db.ts).
+export const legacySeedStreetKeys: Record<string, string> = {};
 
 export const defaultStreets: StreetProfile[] = [
   street("the-glen", "The Glen", "Coosan", "A", 5, 4, 12, ["1980-99", "Mixed"], ["C", "D", "Mixed"], "Large", 285000, 335000, 340000, 430000, 105, 135, "Low", ["None Known"], "Mature family estate; roads and house types vary widely. Commute ~8-15 min, verify at peak.", "Medium", ["Layout", "Roadside or not", "Rear garden orientation", "Era & refurb quality"]),
@@ -95,17 +102,18 @@ export const defaultStreets: StreetProfile[] = [
 ];
 
 export const defaultPpr: PprComparable[] = [
-  ppr("ppr-1", "brawny-drive", "Brawny Drive sample 3-bed", "2025-11-12", 278000, 3, "Sample PPR; verify area and condition before comparing"),
-  ppr("ppr-2", "brawny-drive", "Brawny Drive sample 4-bed", "2025-08-02", 332000, 4, "Sample PPR"),
-  ppr("ppr-3", "the-glen", "The Glen sample 4-bed", "2025-10-19", 365000, 4, "Sample PPR; verify area and condition before comparing"),
-  ppr("ppr-4", "sli-an-choiste", "Slí An Choiste sample 3-bed", "2026-01-15", 258000, 3, "Sample PPR; verify area and condition before comparing")
+  ppr("ppr-1", legacySeedStreetKeys["brawny-drive"], "Brawny Drive sample 3-bed", "2025-11-12", 278000, 3, "Sample PPR; verify area and condition before comparing"),
+  ppr("ppr-2", legacySeedStreetKeys["brawny-drive"], "Brawny Drive sample 4-bed", "2025-08-02", 332000, 4, "Sample PPR"),
+  ppr("ppr-3", legacySeedStreetKeys["the-glen"], "The Glen sample 4-bed", "2025-10-19", 365000, 4, "Sample PPR; verify area and condition before comparing"),
+  ppr("ppr-4", legacySeedStreetKeys["sli-an-choiste"], "Slí An Choiste sample 3-bed", "2026-01-15", 258000, 3, "Sample PPR; verify area and condition before comparing")
 ];
 
 export const emptyListing = (): Listing => {
   const now = new Date().toISOString();
   return {
     id: safeUUID(),
-    streetKey: defaultStreets[0].selectKey,
+    // No default street: the catalog is nationwide, the user picks one.
+    streetKey: "",
     visitDate: new Date().toISOString().slice(0, 10),
     address: "",
     listingPrice: 0,
@@ -153,12 +161,16 @@ export const emptyListing = (): Listing => {
   };
 };
 
+// Blank street for the editor; the server assigns selectKey from
+// county/town/name on create.
 export function emptyStreet(): StreetProfile {
-  const id = safeUUID().slice(0, 8);
   return {
-    selectKey: `new-street-${id}`,
+    selectKey: "",
     name: "",
-    region: "Other",
+    county: "",
+    town: "",
+    area: "",
+    source: "manual",
     streetGrade: "C",
     locationScore: 3,
     commuteScore: 3,
@@ -221,9 +233,9 @@ function scenario(
 }
 
 function street(
-  selectKey: string,
+  legacyKey: string,
   name: string,
-  region: StreetProfile["region"],
+  area: "Coosan" | "East Bank" | "West Bank" | "Monksland",
   streetGrade: StreetProfile["streetGrade"],
   locationScore: number,
   commuteScore: number,
@@ -243,10 +255,19 @@ function street(
   evidenceStrength: StreetProfile["evidenceStrength"],
   checklist: string[]
 ): StreetProfile {
+  // Athlone straddles the Shannon: the west bank and Monksland are Co.
+  // Roscommon, everything else Co. Westmeath.
+  const county = area === "West Bank" || area === "Monksland" ? "Roscommon" : "Westmeath";
+  const town = "Athlone";
+  const selectKey = buildStreetKey(county, town, name);
+  legacySeedStreetKeys[legacyKey] = selectKey;
   return {
     selectKey,
     name,
-    region,
+    county,
+    town,
+    area,
+    source: "seed",
     streetGrade,
     locationScore,
     commuteScore,

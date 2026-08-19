@@ -41,7 +41,7 @@ export function PprList({
               <div className="font-semibold">{item.address}</div>
               <div className="text-ink/70">{item.date} · {money.format(item.price)} · {item.bedrooms} {t.listing.beds}</div>
             </div>
-            {onDelete && (
+            {onDelete && item.source !== "ppr" && (
               <button type="button" className="shrink-0 rounded p-1 text-clay hover:bg-clay/10" onClick={() => onDelete(item.id)}>
                 <Trash2 size={16} />
               </button>

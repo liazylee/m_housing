@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 
 export function GET(request: Request) {
   const url = new URL(request.url);
-  const scope = url.searchParams.get("scope") ?? "athlone";
+  // national | county:<Name> | town:<County>/<Town> | street:<key>
+  const scope = url.searchParams.get("scope") ?? "national";
   return NextResponse.json(getPprYearlyStats(scope));
 }

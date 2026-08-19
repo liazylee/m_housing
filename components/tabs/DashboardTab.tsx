@@ -120,7 +120,7 @@ export function DashboardTab({
             <span className={`text-lg font-bold ${openFlags.length > 0 ? "text-clay" : ""}`}>{d.countFlags(openFlags.length)}</span>
           </button>
           <button type="button" className="metric flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-left" onClick={onOpenMarket}>
-            <span className="label">{d.marketCard}</span>
+            <span className="label">{d.marketCard(market?.area && market.area !== "-" ? market.area : t.places.allIreland)}</span>
             <span className="text-lg font-bold">{latestMedian?.value != null ? `${money.format(latestMedian.value)} (${latestMedian.month})` : d.marketCardEmpty}</span>
           </button>
         </div>

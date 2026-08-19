@@ -1,5 +1,4 @@
 export type BudgetScenarioKey = "conservative" | "base" | "stretch";
-export type Region = "Coosan" | "East Bank" | "West Bank" | "Monksland" | "Other";
 export type FlagSeverity = "Critical" | "High" | "Medium" | "Info";
 
 export interface BudgetScenario {
@@ -44,7 +43,15 @@ export interface HardRules {
 export interface BuyerSetting {
   activeScenario: BudgetScenarioKey;
   scenarios: BudgetScenario[];
-  mainWorkplace: "tus" | "ida" | "town_centre" | "custom";
+  // Id of the user's POI whose drive time can be applied as a street's
+  // commute minutes ("tus" for the legacy Athlone seed; any own POI id).
+  mainWorkplace: string;
+  // Where the buyer is looking: drives the dashboard/market default CSO area,
+  // the streets page default filter and street-search ranking. All optional;
+  // empty = All Ireland / no preference.
+  homeCounty?: string;
+  homeTown?: string;
+  csoArea?: string;
   preferences: ScorePreference;
   hardRules: HardRules;
 }
@@ -56,12 +63,29 @@ export interface GeneralParams {
   maxPriceElasticity: number;
 }
 
+// Where a shared street/PPR row came from and who last touched it. Shared
+// data is collaboratively edited: seed/import never overwrite a row that a
+// user has edited, and every edit is journaled in the revisions table.
+export type SharedDataSource = "seed" | "ppr" | "manual";
+
 export interface StreetProfile {
+  // Deterministic nationwide key `<county>--<town>--<street>` slugs (see
+  // lib/streetKey.ts); assigned server-side on create, never edited.
   selectKey: string;
   name: string;
-  region: Region;
-  // County recorded by the PPR import ("Westmeath"/"Roscommon"); curated rows may lack it.
-  county?: string;
+  // Location: canonical county name (lib/streetKey.ts IRISH_COUNTIES),
+  // town/postal district ("Athlone", "Dublin 15"; "" when unknown) and an
+  // optional sub-area/estate ("Coosan", "Monksland", "Lakepoint Park").
+  county: string;
+  town: string;
+  area?: string;
+  source?: SharedDataSource;
+  createdBy?: string;
+  createdAt?: string;
+  updatedBy?: string;
+  updatedAt?: string;
+  // Display name of updatedBy, filled by the repository on read (not stored).
+  updatedByName?: string;
   streetGrade: "S" | "A" | "B" | "C" | "Watch";
   locationScore: number;
   commuteScore: number;
@@ -71,7 +95,7 @@ export interface StreetProfile {
   lng?: number;
   geocodedAt?: string;
   // "ppr" = located via a sold address on the street; "approximate" = fell
-  // back to the Athlone town centroid because nothing more precise matched.
+  // back to the street's town centroid because nothing more precise matched.
   geocodeSource?: "nominatim" | "ppr" | "approximate" | "manual";
   geocodeFailedAt?: string;
   typicalBuildEra: string[];
@@ -83,6 +107,14 @@ export interface StreetProfile {
   bed4High: number;
   bed3RefSqm: number;
   bed4RefSqm: number;
+  // Default price band derived from this street's PPR sales. Read-time view of
+  // the streets.ppr_* columns (importer / manual sample writes keep them
+  // current), never part of the stored JSON; shown when the manual bands
+  // above are 0.
+  pprStats?: PprBandStats;
+  // Town- and county-level fallbacks for streets with too few sales. Read-time
+  // only (from ppr_stats), never stored on the row.
+  areaStats?: { town?: PprBandStats; county?: PprBandStats };
   newBuildCompare: "None" | "Low" | "Medium" | "High";
   planningRisk: string[];
   planningRiskDetail: string;
@@ -90,6 +122,22 @@ export interface StreetProfile {
   buyerNotes: string;
   lastReviewedAt: string;
   checklist: string[];
+}
+
+// Price statistics over PPR sales of one scope (street / town / county) for
+// the trailing 36 months up to the newest sale in the database: not-full-
+// market rows excluded, VAT-exclusive prices grossed up 13.5%, nominal (not
+// RPPI-indexed). Computed by scripts/import_ppr.py after each import and by
+// PprService after a manual sample write.
+export interface PprBandStats {
+  count: number;
+  median: number | null;
+  p25: number | null;
+  p75: number | null;
+  latestDate: string | null;
+  periodMonths: number;
+  // Filled for town/county fallbacks so the UI can name the scope.
+  label?: string;
 }
 
 export interface PprComparable {
@@ -102,7 +150,19 @@ export interface PprComparable {
   notes: string;
   notFullMarketPrice?: boolean;
   vatExclusive?: boolean;
+  // "ppr" for importer rows, "manual" for user-added samples, "seed" for the
+  // starter samples.
   source?: string;
+  createdBy?: string;
+  createdAt?: string;
+  // Location/detail columns filled by the importer (manual samples inherit
+  // county/town from their street).
+  county?: string;
+  town?: string;
+  area?: string;
+  eircode?: string;
+  isNew?: boolean;
+  sizeDesc?: string;
 }
 
 export interface Listing {
@@ -186,6 +246,10 @@ export interface ListingEvaluation {
   // insufficient: fair/probe/max prices then have no reliable basis and the
   // UI should not present them as actionable figures.
   priceBasisReliable: boolean;
+  // Reference-only fallback shown when the price basis is unreliable: the
+  // nearest PPR band with enough sales (street default band, else town, else
+  // county). Never feeds the fair/probe/max prices.
+  areaReference: { level: "street" | "town" | "county"; label: string; stats: PprBandStats } | null;
 }
 
 // One monthly point of a CSO market series ("2026-05" style month keys).
@@ -216,7 +280,7 @@ export interface PprRefreshMeta {
 }
 
 // What the market tab and valuation read: series for ONE selected area plus
-// the RPPI deflator. Assembled from the cso_series cache; updatedAt is null
+// the RPPI deflators. Assembled from the cso_series cache; updatedAt is null
 // when no CSO data has been cached yet.
 export interface MarketSnapshot {
   updatedAt: string | null;
@@ -227,8 +291,9 @@ export interface MarketSnapshot {
   medianFtb: MarketSeriesPoint[];
   medianNew: MarketSeriesPoint[];
   medianExisting: MarketSeriesPoint[];
-  // HPM09 "Midland - houses" RPPI (2015=100) — deflator for old PPR sales.
-  rppiMidlandHouses: MarketSeriesPoint[];
+  // HPM09 house RPPI (2015=100) per region code (lib/rppi.ts) — the valuation
+  // deflates each street's PPR sales with its county's region.
+  rppiHouses: Record<string, MarketSeriesPoint[]>;
 }
 
 // Yearly aggregates of the locally imported PPR rows for one scope.
@@ -242,6 +307,7 @@ export interface PprYearlyStat {
   p75: number | null;
 }
 
+// scope: "national" | "county:<Name>" | "town:<County>/<Town>" | "street:<key>"
 export interface PprStatsResult {
   scope: string;
   latestDate: string | null;
@@ -250,10 +316,12 @@ export interface PprStatsResult {
   refreshedAt?: string | null;
 }
 
-// A shared point of interest (campus, workplace, school...) that street
-// distances are computed against. Seed ids match BuyerSetting.mainWorkplace.
+// A user's point of interest (campus, workplace, school...) that street
+// distances are computed against. Private per user (userId); the Athlone
+// seed rows belong to the owner account.
 export interface Poi {
   id: string;
+  userId?: string;
   label: string;
   address: string;
   lat: number;
@@ -293,8 +361,23 @@ export interface StreetDistancesResult {
   complete: boolean;
 }
 
+// One journaled change to a shared row (streets / ppr / pois). `before` and
+// `after` hold the full JSON of the row so any edit can be inspected or
+// restored; deletes have after = null, creates have before = null.
+export interface SharedRevision {
+  id: number;
+  entity: "street" | "ppr" | "poi";
+  entityKey: string;
+  action: "create" | "update" | "delete" | "restore";
+  changedBy: string;
+  changedByName?: string;
+  changedAt: string;
+  before: unknown | null;
+  after: unknown | null;
+}
+
 // Client-side view models shared by the UI components.
 export type StreetListResult = { items: StreetProfile[]; total: number; page: number; pageSize: number };
 export type PprListResult = { items: PprComparable[]; total: number; page: number; pageSize: number };
-export type StreetLookupItem = { selectKey: string; name: string; region: string };
+export type StreetLookupItem = { selectKey: string; name: string; county: string; town: string; area?: string };
 export type EvaluatedListing = { listing: Listing; street?: StreetProfile; evaluation: ListingEvaluation | null };

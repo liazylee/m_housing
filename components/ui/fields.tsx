@@ -3,11 +3,18 @@
 import { X } from "lucide-react";
 import { pretty } from "@/lib/format";
 
-export function TextField({ label, value, onChange, type = "text", required = false }: { label: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean }) {
+export function TextField({ label, value, onChange, type = "text", required = false, placeholder, suggestions }: { label: string; value: string; onChange: (value: string) => void; type?: string; required?: boolean; placeholder?: string; suggestions?: string[] }) {
+  // Optional datalist: free text with suggested values (browser-native).
+  const listId = suggestions ? `dl-${label.replace(/[^a-z0-9]/gi, "").toLowerCase()}` : undefined;
   return (
     <label className="field">
       <span className="label">{label}</span>
-      <input className="input" type={type} value={value} required={required} onChange={(event) => onChange(event.target.value)} />
+      <input className="input" type={type} value={value} required={required} placeholder={placeholder} list={listId} onChange={(event) => onChange(event.target.value)} />
+      {suggestions && listId && (
+        <datalist id={listId}>
+          {suggestions.map((option) => <option key={option} value={option} />)}
+        </datalist>
+      )}
     </label>
   );
 }

@@ -33,8 +33,11 @@ export function StreetDistances({
   const applyCommute = useMutation({
     mutationFn: (minutes: number) =>
       apiJson<StreetProfile>("/api/streets", { method: "PUT", body: JSON.stringify({ ...street, commuteMinutes: minutes }) }),
-    onSuccess: () => queryClient.invalidateQueries()
+    // A 409 means someone else saved this street since it was loaded; the
+    // invalidation refetches the fresh copy so the next click applies to it.
+    onSettled: () => queryClient.invalidateQueries()
   });
+  const applyStale = applyCommute.isError && (applyCommute.error as { code?: string } | null)?.code === "stale";
   const query = useQuery({
     queryKey: ["street-distances", streetKey],
     enabled: Boolean(streetKey),
@@ -135,6 +138,9 @@ export function StreetDistances({
                   >
                     <Clock size={14} /> {d.applyCommute(distance!.driveMin as number)}
                   </button>
+                )}
+                {canApplyCommute && applyCommute.isError && (
+                  <span className="basis-full text-xs text-clay">{applyStale ? d.staleEdit : d.applyFailed}</span>
                 )}
               </div>
             );

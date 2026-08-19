@@ -1,40 +1,10 @@
 import "server-only";
 
+import { normalizeStreetText } from "../streetKey";
+
 // Shared fuzzy text matching used by street and PPR searches.
 
-const searchAbbreviations: Record<string, string> = {
-  av: "avenue",
-  ave: "avenue",
-  cl: "close",
-  ct: "court",
-  dr: "drive",
-  gdns: "gardens",
-  grdns: "gardens",
-  grn: "green",
-  pk: "park",
-  pl: "place",
-  rd: "road",
-  sq: "square",
-  ter: "terrace",
-  terr: "terrace"
-};
-
-export function normalizeSearchText(value: string): string {
-  const expanded = value
-    .replace(/\b([A-Za-z][A-Za-z']*)\s+st\.?\b/gi, "$1 street")
-    .split(/(\W+)/)
-    .map((part) => searchAbbreviations[part.toLowerCase().replace(/\.$/, "")] ?? part)
-    .join("");
-
-  return expanded
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/&/g, " and ")
-    .replace(/[^a-z0-9]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+export const normalizeSearchText = normalizeStreetText;
 
 export function searchScore(query: string, values: string[]): number {
   const needle = normalizeSearchText(query);

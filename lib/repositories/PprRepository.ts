@@ -1,16 +1,18 @@
 import "server-only";
 
 import { sqlite } from "../db";
-import type { PprComparable, PprStatsResult, PprYearlyStat, StreetProfile } from "../types";
-import { searchScore } from "./search";
+import type { PprBandStats, PprComparable, PprStatsResult, PprYearlyStat } from "../types";
 import { clampPage, orderDir, type Paged } from "./pagination";
+import { ftsMatchExpression } from "./fts";
 
-// Persistence and querying for PPR comparables. SQL only.
+// Persistence and querying for PPR sales (typed nationwide table). SQL only.
 
 export type PprListFilters = {
   page?: number;
   pageSize?: number;
   street?: string;
+  county?: string;
+  town?: string;
   dateFrom?: string;
   dateTo?: string;
   priceMin?: number;
@@ -23,67 +25,98 @@ export type PprListFilters = {
 // Whitelist of sortable fields -> SQL expression (constant, injection-safe).
 const pprSortColumns: Record<string, string> = {
   date: "ppr.date",
-  price: "json_extract(ppr.data, '$.price')"
+  price: "ppr.price"
 };
 
+type PprRow = {
+  id: string;
+  street_key: string;
+  county: string;
+  town: string;
+  area: string;
+  street_name: string;
+  address: string;
+  eircode: string;
+  date: string;
+  price: number;
+  not_full_market: number;
+  vat_exclusive: number;
+  is_new: number;
+  size_desc: string;
+  bedrooms: string;
+  notes: string;
+  source: string;
+  created_by: string | null;
+  created_at: string | null;
+};
+
+const selectPpr = `select id, street_key, county, town, area, street_name, address, eircode, date, price,
+  not_full_market, vat_exclusive, is_new, size_desc, bedrooms, notes, source, created_by, created_at from ppr`;
+
+function parseRow(row: PprRow): PprComparable {
+  const bedrooms = row.bedrooms === "3" ? 3 : row.bedrooms === "4" ? 4 : "unknown";
+  const item: PprComparable = {
+    id: row.id,
+    streetKey: row.street_key,
+    address: row.address,
+    date: row.date,
+    price: row.price,
+    bedrooms,
+    notes: row.notes,
+    source: row.source
+  };
+  if (row.not_full_market) item.notFullMarketPrice = true;
+  if (row.vat_exclusive) item.vatExclusive = true;
+  if (row.is_new) item.isNew = true;
+  if (row.county) item.county = row.county;
+  if (row.town) item.town = row.town;
+  if (row.area) item.area = row.area;
+  if (row.eircode) item.eircode = row.eircode;
+  if (row.size_desc) item.sizeDesc = row.size_desc;
+  if (row.created_by) item.createdBy = row.created_by;
+  if (row.created_at) item.createdAt = row.created_at;
+  return item;
+}
+
 export function getPpr(): PprComparable[] {
-  const rows = sqlite.prepare("select data from ppr order by date desc").all() as Array<{ data: string }>;
-  return rows.map((row) => JSON.parse(row.data) as PprComparable);
+  const rows = sqlite.prepare(`${selectPpr} order by date desc`).all() as PprRow[];
+  return rows.map(parseRow);
+}
+
+export function getPprById(id: string): PprComparable | undefined {
+  const row = sqlite.prepare(`${selectPpr} where id = ?`).get(id) as PprRow | undefined;
+  return row ? parseRow(row) : undefined;
 }
 
 export function getPprForStreet(streetKey: string, limit = 6): PprComparable[] {
   const normalizedLimit = Math.min(Math.max(limit, 1), 50);
-  const rows = sqlite.prepare(`
-    select data from ppr
-    where street_key = ?
-    order by date desc
-    limit ?
-  `).all(streetKey, normalizedLimit) as Array<{ data: string }>;
-  return rows.map((row) => JSON.parse(row.data) as PprComparable);
+  const rows = sqlite.prepare(`${selectPpr} where street_key = ? order by date desc limit ?`).all(streetKey, normalizedLimit) as PprRow[];
+  return rows.map(parseRow);
 }
 
 export function getPprForStreets(streetKeys: string[]): PprComparable[] {
   if (streetKeys.length === 0) return [];
   const placeholders = streetKeys.map(() => "?").join(",");
-  const rows = sqlite.prepare(`
-    select data from ppr
-    where street_key in (${placeholders})
-    order by date desc
-  `).all(...streetKeys) as Array<{ data: string }>;
-  return rows.map((row) => JSON.parse(row.data) as PprComparable);
+  const rows = sqlite.prepare(`${selectPpr} where street_key in (${placeholders}) order by date desc`).all(...streetKeys) as PprRow[];
+  return rows.map(parseRow);
 }
 
+// Full-text search over address / street / town / county (FTS5, prefix
+// tokens); newest first among matches.
 export function searchPpr(query: string, limit = 10): PprComparable[] {
   const normalizedLimit = Math.min(Math.max(limit, 1), 50);
+  const match = ftsMatchExpression(query);
+  if (!match) {
+    const rows = sqlite.prepare(`${selectPpr} order by date desc limit ?`).all(normalizedLimit) as PprRow[];
+    return rows.map(parseRow);
+  }
   const rows = sqlite.prepare(`
-    select ppr.data as ppr_data, streets.data as street_data
-    from ppr
-    left join streets on streets.select_key = ppr.street_key
-    order by ppr.date desc
-  `).all() as Array<{ ppr_data: string; street_data: string | null }>;
-  const items = rows.map((row) => ({
-    ppr: JSON.parse(row.ppr_data) as PprComparable,
-    street: row.street_data ? JSON.parse(row.street_data) as StreetProfile : null
-  }));
-  if (!query.trim()) return items.slice(0, normalizedLimit).map((item) => item.ppr);
-
-  return items
-    .map((item) => ({
-      ...item,
-      score: searchScore(query, [
-        item.ppr.id,
-        item.ppr.streetKey,
-        item.ppr.address,
-        item.ppr.notes ?? "",
-        item.street?.selectKey ?? "",
-        item.street?.name ?? "",
-        item.street?.region ?? ""
-      ])
-    }))
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score || b.ppr.date.localeCompare(a.ppr.date))
-    .slice(0, normalizedLimit)
-    .map((item) => item.ppr);
+    ${selectPpr}
+    where rowid in (select rowid from ppr_fts where ppr_fts match ?)
+    order by date desc
+    limit ?
+  `).all(match, normalizedLimit) as PprRow[];
+  return rows.map(parseRow);
 }
 
 export function listPpr(filters: PprListFilters): Paged<PprComparable> {
@@ -95,6 +128,14 @@ export function listPpr(filters: PprListFilters): Paged<PprComparable> {
     where.push("ppr.street_key = ?");
     params.push(filters.street);
   }
+  if (filters.county && filters.county !== "All") {
+    where.push("ppr.county = ?");
+    params.push(filters.county);
+  }
+  if (filters.town && filters.town !== "All") {
+    where.push("ppr.town = ?");
+    params.push(filters.town);
+  }
   if (filters.dateFrom) {
     where.push("ppr.date >= ?");
     params.push(filters.dateFrom);
@@ -104,62 +145,32 @@ export function listPpr(filters: PprListFilters): Paged<PprComparable> {
     params.push(filters.dateTo);
   }
   if (filters.priceMin && filters.priceMin > 0) {
-    where.push("json_extract(ppr.data, '$.price') >= ?");
+    where.push("ppr.price >= ?");
     params.push(filters.priceMin);
   }
   if (filters.priceMax && filters.priceMax > 0) {
-    where.push("json_extract(ppr.data, '$.price') <= ?");
+    where.push("ppr.price <= ?");
     params.push(filters.priceMax);
   }
-  const whereSql = where.length ? `where ${where.join(" and ")}` : "";
-
-  if (filters.search && filters.search.trim()) {
-    const rows = sqlite.prepare(`
-      select ppr.data as ppr_data, streets.data as street_data
-      from ppr
-      left join streets on streets.select_key = ppr.street_key
-      ${whereSql}
-    `).all(...params) as Array<{ ppr_data: string; street_data: string | null }>;
-    const scored = rows
-      .map((row) => ({
-        ppr: JSON.parse(row.ppr_data) as PprComparable,
-        street: row.street_data ? JSON.parse(row.street_data) as StreetProfile : null
-      }))
-      .map((item) => ({
-        ...item,
-        score: searchScore(filters.search as string, [
-          item.ppr.id,
-          item.ppr.streetKey,
-          item.ppr.address,
-          item.ppr.notes ?? "",
-          item.street?.selectKey ?? "",
-          item.street?.name ?? "",
-          item.street?.region ?? ""
-        ])
-      }))
-      .filter((item) => item.score > 0)
-      .sort((a, b) => b.score - a.score || b.ppr.date.localeCompare(a.ppr.date));
-
-    return {
-      items: scored.slice(offset, offset + pageSize).map((item) => item.ppr),
-      total: scored.length,
-      page,
-      pageSize
-    };
+  const match = filters.search && filters.search.trim() ? ftsMatchExpression(filters.search) : "";
+  if (match) {
+    where.push("ppr.rowid in (select rowid from ppr_fts where ppr_fts match ?)");
+    params.push(match);
   }
+  const whereSql = where.length ? `where ${where.join(" and ")}` : "";
 
   const sortCol = pprSortColumns[filters.sort ?? ""] ?? "ppr.date";
   const dir = orderDir(filters.order);
   const totalRow = sqlite.prepare(`select count(*) as count from ppr ${whereSql}`).get(...params) as { count: number };
   const rows = sqlite.prepare(`
-    select ppr.data as data from ppr
+    ${selectPpr}
     ${whereSql}
-    order by ${sortCol} ${dir}
+    order by ${sortCol} ${dir}, ppr.id
     limit ? offset ?
-  `).all(...params, pageSize, offset) as Array<{ data: string }>;
+  `).all(...params, pageSize, offset) as PprRow[];
 
   return {
-    items: rows.map((row) => JSON.parse(row.data) as PprComparable),
+    items: rows.map(parseRow),
     total: totalRow.count,
     page,
     pageSize
@@ -167,12 +178,6 @@ export function listPpr(filters: PprListFilters): Paged<PprComparable> {
 }
 
 const pprVatGrossUpRate = 0.135;
-
-const statsScopeWhere: Record<string, string> = {
-  athlone: `(lower(json_extract(data, '$.address')) like '%athlone%' or lower(json_extract(data, '$.address')) like '%monksland%')`,
-  westmeath: `json_extract(data, '$.county') = 'Westmeath'`,
-  roscommon: `json_extract(data, '$.county') = 'Roscommon'`
-};
 
 type YearlyStatRow = { year: string; price: number; excludeFromPrices: boolean; vatExclusive: boolean; isNew: boolean };
 
@@ -211,41 +216,68 @@ function aggregateYearlyStats(rows: YearlyStatRow[]): PprYearlyStat[] {
     });
 }
 
-// "New Dwelling house /Apartment" plus the Irish-language "... Nua" rows.
-function isNewDescription(description: string | null): boolean {
-  const lowered = (description ?? "").toLowerCase();
-  return lowered.includes("new") || lowered.includes("nua");
+// Parsed scope: national | county:<Name> | town:<County>/<Town> | street:<key>.
+export type StatsScope =
+  | { kind: "national" }
+  | { kind: "county"; county: string }
+  | { kind: "town"; county: string; town: string }
+  | { kind: "street"; streetKey: string };
+
+export function parseStatsScope(scope: string): StatsScope {
+  if (scope.startsWith("county:")) return { kind: "county", county: scope.slice("county:".length) };
+  if (scope.startsWith("town:")) {
+    const [county, ...rest] = scope.slice("town:".length).split("/");
+    return { kind: "town", county, town: rest.join("/") };
+  }
+  if (scope.startsWith("street:")) return { kind: "street", streetKey: scope.slice("street:".length) };
+  return { kind: "national" };
 }
 
-// Yearly stats over the street-matched comparables table (Athlone/Westmeath/
-// Roscommon scopes).
-export function getPprYearlyStats(scope: string): PprStatsResult {
-  const where = statsScopeWhere[scope] ?? statsScopeWhere.athlone;
+function scopeWhere(scope: StatsScope): { sql: string; params: string[] } {
+  switch (scope.kind) {
+    case "county": return { sql: "where county = ?", params: [scope.county] };
+    case "town": return { sql: "where county = ? and town = ?", params: [scope.county, scope.town] };
+    case "street": return { sql: "where street_key = ?", params: [scope.streetKey] };
+    default: return { sql: "", params: [] };
+  }
+}
+
+// Yearly stats over the nationwide sales table for one scope.
+export function getPprYearlyStats(scope: StatsScope): PprStatsResult {
+  const { sql, params } = scopeWhere(scope);
   const rows = sqlite.prepare(`
-    select
-      substr(date, 1, 4) as year,
-      cast(json_extract(data, '$.price') as real) as price,
-      json_extract(data, '$.notFullMarketPrice') as nfmp,
-      json_extract(data, '$.vatExclusive') as vat,
-      json_extract(data, '$.description') as description
-    from ppr
-    where ${where}
-  `).all() as Array<{ year: string; price: number; nfmp: number | null; vat: number | null; description: string | null }>;
-  const latestRow = sqlite.prepare(`select max(date) as latest from ppr where ${where}`).get() as { latest: string | null };
+    select substr(date, 1, 4) as year, price, not_full_market as nfmp, vat_exclusive as vat, is_new as isNew
+    from ppr ${sql}
+  `).all(...params) as Array<{ year: string; price: number; nfmp: number; vat: number; isNew: number }>;
+  const latestRow = sqlite.prepare(`select max(date) as latest from ppr ${sql}`).get(...params) as { latest: string | null };
 
   const years = aggregateYearlyStats(rows.map((row) => ({
     year: row.year,
     price: row.price,
     excludeFromPrices: Boolean(row.nfmp),
     vatExclusive: Boolean(row.vat),
-    isNew: isNewDescription(row.description)
+    isNew: Boolean(row.isNew)
   })));
 
-  return { scope: statsScopeWhere[scope] ? scope : "athlone", latestDate: latestRow.latest, years };
+  return { scope: formatStatsScope(scope), latestDate: latestRow.latest, years };
 }
 
-// Yearly stats over the slim nationwide table. county "All" = whole country.
-export function getNationalYearlyStats(county: string): PprStatsResult {
+export function formatStatsScope(scope: StatsScope): string {
+  switch (scope.kind) {
+    case "county": return `county:${scope.county}`;
+    case "town": return `town:${scope.county}/${scope.town}`;
+    case "street": return `street:${scope.streetKey}`;
+    default: return "national";
+  }
+}
+
+// Legacy: yearly stats over the slim nationwide table (only until the
+// nationwide address-level import has run). county "All" = whole country.
+export function hasLegacyNationalTable(): boolean {
+  return Boolean(sqlite.prepare("select 1 from sqlite_master where type = 'table' and name = 'ppr_national'").get());
+}
+
+export function getLegacyNationalYearlyStats(county: string): PprStatsResult {
   const filtered = county !== "All";
   const whereSql = filtered ? "where county = ?" : "";
   const params = filtered ? [county] : [];
@@ -266,12 +298,22 @@ export function getNationalYearlyStats(county: string): PprStatsResult {
   return { scope: filtered ? `county:${county}` : "national", latestDate: latestRow.latest, years };
 }
 
-export function getNationalCounties(): string[] {
+export function getPprCounties(): string[] {
+  const rows = sqlite.prepare("select distinct county from ppr where county <> '' order by county").all() as Array<{ county: string }>;
+  return rows.map((row) => row.county);
+}
+
+export function getLegacyNationalCounties(): string[] {
   const rows = sqlite.prepare("select distinct county from ppr_national order by county").all() as Array<{ county: string }>;
   return rows.map((row) => row.county);
 }
 
-function quantile(sortedValues: number[], q: number): number | null {
+export function getPprTowns(county: string): string[] {
+  const rows = sqlite.prepare("select distinct town from ppr where county = ? and town <> '' order by town").all(county) as Array<{ town: string }>;
+  return rows.map((row) => row.town);
+}
+
+export function quantile(sortedValues: number[], q: number): number | null {
   if (sortedValues.length === 0) return null;
   const position = (sortedValues.length - 1) * q;
   const lower = Math.floor(position);
@@ -280,19 +322,186 @@ function quantile(sortedValues: number[], q: number): number | null {
   return sortedValues[lower] + (sortedValues[upper] - sortedValues[lower]) * (position - lower);
 }
 
-export function upsertPpr(item: PprComparable) {
+// Trailing-36-month band statistics — the same definition the importer uses
+// (scripts/import_ppr.py): window ends at the newest sale in the table,
+// not-full-market rows excluded, VAT-exclusive prices grossed up, nominal.
+export const pprBandPeriodMonths = 36;
+
+// Window anchor: newest sale in the table, clamped to today so a mistyped
+// future date on a manual sample cannot empty every band.
+const cutoffSql = `select date(min(max(date), date('now')), '-${pprBandPeriodMonths} months') as cutoff, max(date) as latest from ppr`;
+
+export function computeStreetBandStats(streetKey: string): PprBandStats {
+  const cutoffRow = sqlite.prepare(cutoffSql).get() as { cutoff: string | null };
+  const rows = cutoffRow.cutoff
+    ? sqlite.prepare(`
+        select price, vat_exclusive as vat from ppr
+        where street_key = ? and date >= ? and price > 0 and not_full_market = 0
+      `).all(streetKey, cutoffRow.cutoff) as Array<{ price: number; vat: number }>
+    : [];
+  const latest = sqlite.prepare("select max(date) as latest from ppr where street_key = ?").get(streetKey) as { latest: string | null };
+  const prices = rows.map((row) => (row.vat ? row.price * (1 + pprVatGrossUpRate) : row.price)).sort((a, b) => a - b);
+  return {
+    count: prices.length,
+    median: quantile(prices, 0.5),
+    p25: quantile(prices, 0.25),
+    p75: quantile(prices, 0.75),
+    latestDate: latest.latest,
+    periodMonths: pprBandPeriodMonths
+  };
+}
+
+// Recompute every street's band columns and the town/county ppr_stats table
+// in one pass (same definition as computeStreetBandStats / the importer).
+// Used after the PPR schema migration and available for maintenance; the
+// importer normally does this after each import.
+export function recomputeAllBandStats() {
+  const cutoffRow = sqlite.prepare(cutoffSql).get() as { cutoff: string | null; latest: string | null };
+  type Bucket = { prices: number[]; latest: string | null };
+  const streets = new Map<string, Bucket>();
+  const towns = new Map<string, Bucket>();
+  const counties = new Map<string, Bucket>();
+  const bucket = (map: Map<string, Bucket>, key: string) => {
+    let entry = map.get(key);
+    if (!entry) {
+      entry = { prices: [], latest: null };
+      map.set(key, entry);
+    }
+    return entry;
+  };
+  if (cutoffRow.cutoff) {
+    const rows = sqlite.prepare(`
+      select street_key, county, town, price, vat_exclusive as vat from ppr
+      where date >= ? and price > 0 and not_full_market = 0
+    `).iterate(cutoffRow.cutoff) as IterableIterator<{ street_key: string; county: string; town: string; price: number; vat: number }>;
+    for (const row of rows) {
+      const price = row.vat ? row.price * (1 + pprVatGrossUpRate) : row.price;
+      bucket(streets, row.street_key).prices.push(price);
+      if (row.county) {
+        bucket(counties, row.county).prices.push(price);
+        if (row.town) bucket(towns, `${row.county}\u0000${row.town}`).prices.push(price);
+      }
+    }
+  }
+  const latestRows = sqlite.prepare("select street_key, county, town, max(date) as latest from ppr group by street_key, county, town").all() as Array<{ street_key: string; county: string; town: string; latest: string }>;
+  const later = (a: string | null, b: string) => (!a || b > a ? b : a);
+  for (const row of latestRows) {
+    const street = bucket(streets, row.street_key);
+    street.latest = later(street.latest, row.latest);
+    if (row.county) {
+      const county = bucket(counties, row.county);
+      county.latest = later(county.latest, row.latest);
+      if (row.town) {
+        const town = bucket(towns, `${row.county}\u0000${row.town}`);
+        town.latest = later(town.latest, row.latest);
+      }
+    }
+  }
+  const stats = (entry: Bucket): PprBandStats => {
+    const sorted = entry.prices.sort((a, b) => a - b);
+    return { count: sorted.length, median: quantile(sorted, 0.5), p25: quantile(sorted, 0.25), p75: quantile(sorted, 0.75), latestDate: entry.latest, periodMonths: pprBandPeriodMonths };
+  };
+  sqlite.transaction(() => {
+    sqlite.exec("update streets set ppr_count_3y = null, ppr_median_3y = null, ppr_p25_3y = null, ppr_p75_3y = null, ppr_latest_date = null");
+    for (const [key, entry] of streets) saveStreetBandStats(key, stats(entry));
+    const now = new Date().toISOString();
+    sqlite.exec("delete from ppr_stats");
+    const insert = sqlite.prepare("insert into ppr_stats (scope_type, county, town, count_3y, median_3y, p25_3y, p75_3y, latest_date, computed_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    for (const [county, entry] of counties) {
+      const value = stats(entry);
+      insert.run("county", county, "", value.count, value.median, value.p25, value.p75, value.latestDate, now);
+    }
+    for (const [key, entry] of towns) {
+      const [county, town] = key.split("\u0000");
+      const value = stats(entry);
+      insert.run("town", county, town, value.count, value.median, value.p25, value.p75, value.latestDate, now);
+    }
+  })();
+}
+
+// Persist a street's band columns (null when the street has no sales at all).
+export function saveStreetBandStats(streetKey: string, stats: PprBandStats) {
+  const empty = stats.count === 0 && !stats.latestDate;
   sqlite.prepare(`
-    insert into ppr (id, street_key, date, data)
-    values (@id, @streetKey, @date, @data)
+    update streets set ppr_count_3y = ?, ppr_median_3y = ?, ppr_p25_3y = ?, ppr_p75_3y = ?, ppr_latest_date = ?
+    where select_key = ?
+  `).run(
+    empty ? null : stats.count,
+    empty ? null : stats.median,
+    empty ? null : stats.p25,
+    empty ? null : stats.p75,
+    empty ? null : stats.latestDate,
+    streetKey
+  );
+}
+
+// Town/county fallbacks from the importer-maintained ppr_stats table.
+export function getAreaBandStats(county: string, town: string): { town?: PprBandStats; county?: PprBandStats } {
+  type StatRow = { scope_type: string; county: string; town: string; count_3y: number; median_3y: number | null; p25_3y: number | null; p75_3y: number | null; latest_date: string | null };
+  const rows = sqlite.prepare(`
+    select scope_type, county, town, count_3y, median_3y, p25_3y, p75_3y, latest_date from ppr_stats
+    where (scope_type = 'county' and county = ?) or (scope_type = 'town' and county = ? and town = ?)
+  `).all(county, county, town) as StatRow[];
+  const result: { town?: PprBandStats; county?: PprBandStats } = {};
+  for (const row of rows) {
+    const stats: PprBandStats = {
+      count: row.count_3y,
+      median: row.median_3y,
+      p25: row.p25_3y,
+      p75: row.p75_3y,
+      latestDate: row.latest_date,
+      periodMonths: pprBandPeriodMonths,
+      label: row.scope_type === "town" ? `${row.town}, Co. ${row.county}` : `Co. ${row.county}`
+    };
+    if (row.scope_type === "town") result.town = stats;
+    else result.county = stats;
+  }
+  return result;
+}
+
+export function upsertPpr(item: PprComparable, location: { county: string; town: string; area: string }) {
+  sqlite.prepare(`
+    insert into ppr (id, street_key, county, town, area, street_name, address, eircode, date, price,
+      not_full_market, vat_exclusive, is_new, size_desc, bedrooms, notes, source, created_by, created_at)
+    values (@id, @streetKey, @county, @town, @area, '', @address, @eircode, @date, @price,
+      @nfmp, @vat, @isNew, @sizeDesc, @bedrooms, @notes, @source, @createdBy, @createdAt)
     on conflict(id) do update set
       street_key = excluded.street_key,
+      county = excluded.county,
+      town = excluded.town,
+      area = excluded.area,
+      address = excluded.address,
+      eircode = excluded.eircode,
       date = excluded.date,
-      data = excluded.data
+      price = excluded.price,
+      not_full_market = excluded.not_full_market,
+      vat_exclusive = excluded.vat_exclusive,
+      is_new = excluded.is_new,
+      size_desc = excluded.size_desc,
+      bedrooms = excluded.bedrooms,
+      notes = excluded.notes,
+      source = excluded.source,
+      created_by = excluded.created_by,
+      created_at = excluded.created_at
   `).run({
     id: item.id,
     streetKey: item.streetKey,
+    county: item.county ?? location.county,
+    town: item.town ?? location.town,
+    area: item.area ?? location.area,
+    address: item.address,
+    eircode: item.eircode ?? "",
     date: item.date,
-    data: JSON.stringify(item)
+    price: item.price,
+    nfmp: item.notFullMarketPrice ? 1 : 0,
+    vat: item.vatExclusive ? 1 : 0,
+    isNew: item.isNew ? 1 : 0,
+    sizeDesc: item.sizeDesc ?? "",
+    bedrooms: String(item.bedrooms ?? "unknown"),
+    notes: item.notes ?? "",
+    source: item.source ?? "manual",
+    createdBy: item.createdBy ?? null,
+    createdAt: item.createdAt ?? null
   });
 }
 

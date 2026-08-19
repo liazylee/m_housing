@@ -11,7 +11,7 @@
 - `BuyerSetting`：买家设置。包括预算情景、偏好权重和硬性规则。
 - `BudgetScenario`：某一个预算情景，例如 Conservative、Base、Stretch。
 - `GeneralParams`：估价引擎参数，例如每平方米调整额、试探价折扣。
-- `StreetProfile`：街道档案。包括街道等级、通勤分、3 房/4 房价带、参考面积、规划风险等。
+- `StreetProfile`：街道档案（按 郡 → 镇 → 街道 组织，全国通用；`selectKey` = `郡--镇--街道` slug）。包括街道等级、通勤分、3 房/4 房价带、参考面积、规划风险等。位置字段（county / town / area）只用于筛选、匹配和展示，不参与计算。
 - `Listing`：具体看房记录。包括挂牌价、卧室数、面积、BER、花园、停车、维修预算等。
 - `PprComparable`：PPR 可比成交样本。用于生成 PPR 参考价，并判断这条街的成交证据是否足够。
 
@@ -227,6 +227,24 @@ Base 情景如果绝对上限是 239091，拉伸额度 10000
 
 注意：街道价带低位或高位任一为 0（未维护）时，价带中位按 0 处理，此时估值锚点会完全退回 PPR 参考价（见 4.4）。
 
+### 4.2b PPR 默认价带（只做展示与参考，不进估值）
+
+全国街道目录里绝大多数街道没有人工价带。系统为每条街道、每个镇（郡+镇）、每个郡各算一份 **PPR 默认价带**（`PprBandStats`），口径统一：
+
+```text
+窗口   = 以数据库里最新一笔成交日期为终点、往前 36 个月
+样本   = 窗口内 price > 0 且非 notFullMarketPrice 的成交
+价格   = vatExclusive 的按 ×1.135 还原，其余按名义价（不做 RPPI 折算）
+输出   = 样本数 count、中位 median、P25、P75、该范围最新成交日 latestDate
+分位数 = 线性插值：pos = (n-1)·q，v[floor] + (v[ceil]-v[floor])·(pos-floor)
+```
+
+街道级结果存在 `streets.ppr_*` 列（导入器每次导入后全量重算；用户补充/删除样本时服务端只重算该街），镇/郡级存在 `ppr_stats` 表。**这些数字不参与 4.4 的估值锚点**——锚点仍只用 4.3 的同街可比成交（经 RPPI 折算、有时间权重和离群剔除）。它们的用途是：
+
+- 街道页在没有人工价带时显示「PPR 默认价带（近 3 年）」，样本 ≥3 用街道自身，不足则依次回退镇级、郡级，并标明级别；
+- 街道筛选的「最高价带」条件对人工价带高位或（无人工价带时）街道 PPR P75 生效（见 9.2）；
+- 看房估价卡在「证据不足」时给出一行「仅供参考」的价带（`ListingEvaluation.areaReference`，取街道→镇→郡里第一个样本 ≥3 的），结论仍是证据不足，不给出正式建议最高价。
+
 ### 4.3 PPR 参考价
 
 PPR 参考价来自当前街道的可比成交。
@@ -250,7 +268,7 @@ PPR 参考价来自当前街道的可比成交。
 
 现实意义：PPR 中新房成交可能以 VAT-exclusive 价格记录，而买家比较房价时通常需要接近含 VAT 的总价。这里按 13.5% 做 gross-up，避免新房 PPR 把参考价压低。
 
-在 VAT 还原之后，如果本地缓存了 CSO 房价指数（行情页"刷新 CSO 数据"下载的 HPM09 "Midland - houses" 月度指数，2015=100），每条样本还会做**时间折算**：
+在 VAT 还原之后，如果本地缓存了 CSO 房价指数（行情页"刷新 CSO 数据"下载的 HPM09 各区域 "houses" 月度指数，2015=100），每条样本还会做**时间折算**，指数按该街道所在郡对应的 RPPI 区域选取（`lib/rppi.ts`：Dublin → Dublin；Westmeath/Laois/Longford/Offaly → Midland；Galway/Mayo/Roscommon → West；Kildare/Louth/Meath/Wicklow → Mid-East；Clare/Limerick/Tipperary → Mid-West；Carlow/Kilkenny/Waterford/Wexford → South-East；Cork/Kerry → South-West；Cavan/Donegal/Leitrim/Monaghan/Sligo → Border；郡未知用全国 houses）：
 
 ```text
 折算后 PPR 价格 = 估值用 PPR 价格 * (最新月份指数 / 成交月份指数)
@@ -806,11 +824,11 @@ Watch = 1
 如果输入最大预算：
 
 ```text
-选择 3 房：要求 bed3High <= 最大预算
-选择 4 房：要求 bed4High <= 最大预算
+选择 3 房：要求 coalesce(bed3High(0 视为空), 街道 PPR P75) <= 最大预算
+选择 4 房：要求 coalesce(bed4High(0 视为空), 街道 PPR P75) <= 最大预算
 ```
 
-现实意义：街道筛选用的是该街该房型价带的高位价，目的是筛出“这个街道的典型上沿仍在预算内”的街。
+现实意义：街道筛选用的是该街该房型人工价带的高位价；没有人工价带的街道退而用该街近 3 年 PPR 的 P75（见 4.2b），目的是筛出“这个街道的典型上沿仍在预算内”的街。两者都没有的街道不会被最高价带条件选中。
 
 ### 9.3 分页
 
@@ -910,3 +928,4 @@ PPR 占比 = 2.1 / (2.1 + 3) = 41.18%
 - 改默认预算、默认硬规则、默认街道价带：`lib/seed.ts`。
 - 改字段定义：`lib/types.ts`。
 - 改街道筛选：`lib/repositories/StreetRepository.ts` 的 `listStreets`（经 `lib/services/StreetService.ts` 封装）。
+- 改 PPR 默认价带口径：`lib/repositories/PprRepository.ts` 的 `computeStreetBandStats` / `recomputeAllBandStats` **和** `scripts/import_ppr.py` 的对应统计函数必须一起改（两边口径相同）；展示层的街道→镇→郡回退在 `components/shared/pprBand.ts` 与 `lib/valuation.ts` 的 `pickAreaReference`。

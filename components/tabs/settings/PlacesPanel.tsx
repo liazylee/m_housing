@@ -4,22 +4,36 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { useT } from "@/components/i18n";
-import { TextField } from "@/components/ui/fields";
+import { Select, TextField } from "@/components/ui/fields";
 import { apiJson } from "@/lib/api";
-import type { Poi } from "@/lib/types";
+import { IRISH_COUNTIES } from "@/lib/streetKey";
+import type { BuyerSetting, MarketSnapshot, Poi } from "@/lib/types";
 
 function parseCoord(text: string): number | undefined {
   const value = Number(text.trim());
   return text.trim() !== "" && Number.isFinite(value) ? value : undefined;
 }
 
-// Shared points of interest that street distances are measured against.
-// Lives under Settings → Commute & places; the data itself is shared by all users.
-export function PlacesPanel() {
+// Settings → Commute & places: where the buyer is looking (default county /
+// town / CSO area), the main workplace, and the user's own points of interest
+// that street distances are measured against.
+export function PlacesPanel({ setting, onSaveSetting }: { setting: BuyerSetting; onSaveSetting: (setting: BuyerSetting) => void }) {
   const t = useT();
   const p = t.places;
   const queryClient = useQueryClient();
   const poisQuery = useQuery({ queryKey: ["pois"], queryFn: () => apiJson<Poi[]>("/api/pois") });
+  const homeCounty = setting.homeCounty ?? "";
+  const townsQuery = useQuery({
+    queryKey: ["towns", homeCounty],
+    enabled: Boolean(homeCounty),
+    queryFn: () => apiJson<string[]>(`/api/lookup/towns?county=${encodeURIComponent(homeCounty)}`)
+  });
+  // CSO area list comes with any market snapshot (empty until CSO is cached).
+  const marketQuery = useQuery({ queryKey: ["market", "-"], queryFn: () => apiJson<MarketSnapshot>("/api/market?area=-") });
+  const csoAreas = marketQuery.data?.areas ?? [];
+  const csoLabels = Object.fromEntries(csoAreas.map((area) => [area.code, area.code === "-" ? p.allIreland : area.label]));
+  const pois = poisQuery.data ?? [];
+  const mainWorkplace = pois.some((poi) => poi.id === setting.mainWorkplace) ? setting.mainWorkplace : "";
   const [poiDraft, setPoiDraft] = useState({ label: "", address: "", lat: "", lng: "" });
   const [poiManual, setPoiManual] = useState(false);
   const [poiBusy, setPoiBusy] = useState(false);
@@ -63,6 +77,38 @@ export function PlacesPanel() {
   }
 
   return (
+    <>
+    <section className="panel grid gap-3">
+      <h2 className="text-base font-semibold">{p.areaTitle}</h2>
+      <p className="text-sm text-ink/70">{p.areaNote}</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Select
+          label={p.homeCounty}
+          value={homeCounty}
+          options={["", ...IRISH_COUNTIES]}
+          labels={{ "": p.anyCounty }}
+          onChange={(county) => onSaveSetting({ ...setting, homeCounty: county || undefined, homeTown: undefined })}
+        />
+        <Select
+          label={p.homeTown}
+          value={setting.homeTown ?? ""}
+          options={["", ...(townsQuery.data ?? [])]}
+          labels={{ "": p.anyTown }}
+          onChange={(town) => onSaveSetting({ ...setting, homeTown: town || undefined })}
+        />
+        {csoAreas.length > 0 ? (
+          <Select
+            label={p.csoArea}
+            value={setting.csoArea && csoLabels[setting.csoArea] ? setting.csoArea : "-"}
+            options={csoAreas.map((area) => area.code)}
+            labels={csoLabels}
+            onChange={(code) => onSaveSetting({ ...setting, csoArea: code === "-" ? undefined : code })}
+          />
+        ) : (
+          <label className="field"><span className="label">{p.csoArea}</span><span className="text-sm text-ink/50">{p.csoNotCached}</span></label>
+        )}
+      </div>
+    </section>
     <form
       className="panel grid gap-3"
       onSubmit={(event) => {
@@ -72,6 +118,16 @@ export function PlacesPanel() {
     >
       <h2 className="text-base font-semibold">{p.title}</h2>
       <p className="text-sm text-ink/70">{p.note}</p>
+      {pois.length > 0 && (
+        <Select
+          label={p.mainWorkplace}
+          value={mainWorkplace}
+          options={["", ...pois.map((poi) => poi.id)]}
+          labels={{ "": p.mainWorkplaceNone, ...Object.fromEntries(pois.map((poi) => [poi.id, poi.label])) }}
+          onChange={(id) => onSaveSetting({ ...setting, mainWorkplace: id })}
+        />
+      )}
+      {pois.length > 0 && <p className="-mt-2 text-xs text-ink/50">{p.mainWorkplaceNote}</p>}
       <div className="grid gap-2">
         {(poisQuery.data ?? []).map((poi) => (
           <div key={poi.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-ink/10 bg-white/5 px-3 py-2 text-sm">
@@ -101,5 +157,6 @@ export function PlacesPanel() {
         <button className="btn btn-primary" disabled={poiBusy}><Plus size={18} /> {poiBusy ? p.adding : p.add}</button>
       </div>
     </form>
+    </>
   );
 }

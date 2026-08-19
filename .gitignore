@@ -41,3 +41,4 @@ main.py
 # Bulk PPR source data (108 MB CSV exceeds GitHub's file limit) and one-off extracts
 PPR-ALL.csv
 ppr.json
+__pycache__/

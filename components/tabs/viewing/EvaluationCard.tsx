@@ -44,6 +44,18 @@ export function EvaluationCard({
         <Metric label={e.suggestedMaxPrice} value={priceValue(evaluation.suggestedMaxPrice)} />
         <Metric label={e.remainingCash} value={money.format(evaluation.budget.remainingCashAtPrice)} />
       </div>
+      {!evaluation.priceBasisReliable && evaluation.areaReference && (
+        <p className="mt-2 rounded-md bg-white/5 p-2 text-xs text-ink/70">
+          {e.areaReference(evaluation.areaReference.label, e.areaReferenceLevels[evaluation.areaReference.level])}
+          {" · "}
+          {e.areaReferenceValue(
+            money.format(evaluation.areaReference.stats.p25 ?? 0),
+            money.format(evaluation.areaReference.stats.p75 ?? 0),
+            money.format(evaluation.areaReference.stats.median ?? 0),
+            evaluation.areaReference.stats.count
+          )}
+        </p>
+      )}
       <div className="mt-3 rounded-md bg-white/5 p-3 text-sm">
         <p><strong>{e.reasons}: </strong>{evaluation.reasons}</p>
         <p className="mt-1"><strong>{e.nextStep}: </strong>{evaluation.nextStep}</p>

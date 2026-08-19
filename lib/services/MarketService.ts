@@ -4,6 +4,7 @@ import type { CsoAreaOption, MarketSnapshot } from "../types";
 import { ensureSeeded } from "../repositories/bootstrap";
 import { getCsoMeta, getSeriesPoints, replaceCsoData, type CsoSeriesRow } from "../repositories/MarketRepository";
 import { tryRunExclusive } from "../refreshLock";
+import { RPPI_HOUSE_REGIONS } from "../rppi";
 
 // CSO publishes monthly; one external fetch per day serves every user.
 const CSO_REFRESH_TTL_MS = 24 * 3600_000;
@@ -18,10 +19,9 @@ const hpm09Url = `${csoBase}/HPM09/JSON-stat/2.0/en`;
 // HPM08: rolling 12-month mean/median sale price by Eircode routing key.
 const hpm08Url = `${csoBase}/HPM08/JSON-stat/2.0/en`;
 
-// HPM09 region code for the deflator used by the valuation engine
-// (Athlone comparables -> "Midland - houses").
-const rppiDeflatorRegion = "14";
-export const defaultCsoArea = "N37";
+// "-" = the HPM08 all-Ireland aggregate; users pick their own routing-key
+// area in Settings (BuyerSetting.csoArea).
+export const defaultCsoArea = "-";
 
 // HPM08 dimension codes: dwelling status x buyer type combos per series.
 const medianSeriesSpecs = [
@@ -83,7 +83,7 @@ export function getMarketSnapshot(area?: string): MarketSnapshot {
       medianFtb: [],
       medianNew: [],
       medianExisting: [],
-      rppiMidlandHouses: []
+      rppiHouses: {}
     };
   }
   const valid = meta.areas.some((option) => option.code === selected) ? selected : defaultCsoArea;
@@ -95,7 +95,7 @@ export function getMarketSnapshot(area?: string): MarketSnapshot {
     medianFtb: getSeriesPoints("median_ftb", valid),
     medianNew: getSeriesPoints("median_new", valid),
     medianExisting: getSeriesPoints("median_existing", valid),
-    rppiMidlandHouses: getSeriesPoints("rppi", rppiDeflatorRegion)
+    rppiHouses: Object.fromEntries(Object.keys(RPPI_HOUSE_REGIONS).map((code) => [code, getSeriesPoints("rppi", code)]))
   };
 }
 

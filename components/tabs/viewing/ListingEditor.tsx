@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Save, Trash2 } from "lucide-react";
 import { useT } from "@/components/i18n";
 import { PprList } from "@/components/shared/PprList";
@@ -12,7 +13,8 @@ import { CheckboxGroup, NumberField, SearchPicker, Select, TextField } from "@/c
 import { apiJson } from "@/lib/api";
 import { money } from "@/lib/format";
 import { optionSets } from "@/lib/options";
-import type { Listing, ListingEvaluation, PprComparable, StreetLookupItem, StreetProfile } from "@/lib/types";
+import { streetLocationLabel } from "@/lib/streetKey";
+import type { BuyerSetting, Listing, ListingEvaluation, PprComparable, StreetLookupItem, StreetProfile } from "@/lib/types";
 
 export function ListingEditor({
   draft,
@@ -42,6 +44,9 @@ export function ListingEditor({
   const streetPpr = ppr.filter((item) => item.streetKey === draft.streetKey);
   const visibleStreetPpr = streetPpr.slice(0, 10);
   const update = (patch: Partial<Listing>) => setDraft({ ...draft, ...patch });
+  // Buyer's own county (Settings) ranks first in the street search.
+  const settingQuery = useQuery({ queryKey: ["settings"], queryFn: () => apiJson<BuyerSetting>("/api/settings") });
+  const preferCounty = settingQuery.data?.homeCounty;
   const needsRejectedReason = ["Lost", "Withdrawn", "Not pursuing"].includes(draft.offerStatus);
   const [streetQuery, setStreetQuery] = useState("");
   const [streetMatches, setStreetMatches] = useState<StreetLookupItem[]>([]);
@@ -73,7 +78,8 @@ export function ListingEditor({
       return;
     }
     try {
-      const results = await apiJson<StreetLookupItem[]>(`/api/lookup/streets?q=${encodeURIComponent(query)}&limit=10`);
+      const prefer = preferCounty ? `&prefer=${encodeURIComponent(preferCounty)}` : "";
+      const results = await apiJson<StreetLookupItem[]>(`/api/lookup/streets?q=${encodeURIComponent(query)}&limit=10${prefer}`);
       if (requestId === streetRequestId.current) setStreetMatches(results);
     } catch {
       if (requestId === streetRequestId.current) setStreetMatches([]);
@@ -164,12 +170,12 @@ export function ListingEditor({
               placeholder={l.streetSearchPlaceholder}
               onChange={(value) => void searchStreetOptions(value)}
               results={streetMatches}
-              render={(item) => `${item.name || item.selectKey} · ${item.region}`}
+              render={(item) => `${item.name || item.selectKey} · ${streetLocationLabel(item, true) || l.streetNoTown}`}
               onPick={(item) => {
                 update({ streetKey: item.selectKey });
                 clearStreetSearch();
               }}
-              selectedLabel={draft.streetKey ? street?.name ?? draft.streetKey : undefined}
+              selectedLabel={draft.streetKey ? (street ? `${street.name} · ${streetLocationLabel(street) || l.streetNoTown}` : draft.streetKey) : undefined}
               onClear={() => update({ streetKey: "" })}
             />
             <button type="button" className="justify-self-start text-sm text-ink/50 underline" onClick={onBrowseStreets}>
