@@ -13,6 +13,9 @@ out/
 .env.*
 !.env.example
 
+# Deployment doc contains personal info (server IP, SSH details) — keep local only
+docs/DEPLOYMENT.zh.md
+
 # Local IDE/editor state
 .idea/
 .vscode/
