@@ -252,12 +252,19 @@ function aggregateStats(rows: StatRowInput[]): { years: PprYearlyStat[]; months:
   return { years, months };
 }
 
-// Parsed scope: national | county:<Name> | town:<County>/<Town> | street:<key>.
+// Parsed scope: national | county:<Name> | town:<County>/<Town> | street:<key>
+// | eircode:<RoutingKey> (first 3 Eircode characters, e.g. N37).
 export type StatsScope =
   | { kind: "national" }
   | { kind: "county"; county: string }
   | { kind: "town"; county: string; town: string }
-  | { kind: "street"; streetKey: string };
+  | { kind: "street"; streetKey: string }
+  | { kind: "eircode"; routingKey: string };
+
+// The register only started recording Eircodes in spring 2021 (~46% of
+// 2021-04 sales, ~75% steady state since 2022), so routing-key scopes clamp
+// to that horizon instead of charting near-empty earlier years.
+export const pprEircodeSince = "2021-04-01";
 
 export function parseStatsScope(scope: string): StatsScope {
   if (scope.startsWith("county:")) return { kind: "county", county: scope.slice("county:".length) };
@@ -266,6 +273,10 @@ export function parseStatsScope(scope: string): StatsScope {
     return { kind: "town", county, town: rest.join("/") };
   }
   if (scope.startsWith("street:")) return { kind: "street", streetKey: scope.slice("street:".length) };
+  if (scope.startsWith("eircode:")) {
+    const routingKey = scope.slice("eircode:".length).toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3);
+    return { kind: "eircode", routingKey };
+  }
   return { kind: "national" };
 }
 
@@ -274,6 +285,8 @@ function scopeWhere(scope: StatsScope): { sql: string; params: string[] } {
     case "county": return { sql: "where county = ?", params: [scope.county] };
     case "town": return { sql: "where county = ? and town = ?", params: [scope.county, scope.town] };
     case "street": return { sql: "where street_key = ?", params: [scope.streetKey] };
+    // Stored eircodes are uniformly 7 uppercase chars without spaces.
+    case "eircode": return { sql: "where substr(eircode, 1, 3) = ? and date >= ?", params: [scope.routingKey, pprEircodeSince] };
     default: return { sql: "", params: [] };
   }
 }
@@ -303,6 +316,7 @@ export function formatStatsScope(scope: StatsScope): string {
     case "county": return `county:${scope.county}`;
     case "town": return `town:${scope.county}/${scope.town}`;
     case "street": return `street:${scope.streetKey}`;
+    case "eircode": return `eircode:${scope.routingKey}`;
     default: return "national";
   }
 }

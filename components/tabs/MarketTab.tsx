@@ -31,10 +31,17 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
   });
   const market = marketQuery.data ?? null;
   const hasCso = Boolean(market?.updatedAt);
-  // PPR statistics scope: national | county:<Name> | town:<County>/<Town>.
+  // PPR statistics scope: county/town selects, or the CSO panel's Eircode
+  // routing-key area (shared state, so the two panels stay on the same area).
+  const [scopeMode, setScopeMode] = useState<"place" | "eircode">("place");
   const [scopeCounty, setScopeCounty] = useState(setting.homeCounty || "All");
   const [scopeTown, setScopeTown] = useState(setting.homeCounty && setting.homeTown ? setting.homeTown : "All");
-  const scope = scopeCounty === "All" ? "national" : scopeTown === "All" ? `county:${scopeCounty}` : `town:${scopeCounty}/${scopeTown}`;
+  const eircodeMode = scopeMode === "eircode" && hasCso && (market?.areas.length ?? 0) > 0;
+  // Server-validated area code, identical to what the CSO panel displays.
+  const eircodeArea = market?.area ?? "-";
+  const scope = eircodeMode
+    ? eircodeArea === "-" ? "national" : `eircode:${eircodeArea}`
+    : scopeCounty === "All" ? "national" : scopeTown === "All" ? `county:${scopeCounty}` : `town:${scopeCounty}/${scopeTown}`;
   const statsQuery = useQuery({
     queryKey: ["ppr-stats", scope],
     placeholderData: keepPreviousData,
@@ -262,9 +269,31 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
             {pprRefreshError && <p className="mt-1 text-sm text-clay">{pprRefreshError}</p>}
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            <Select label={m.scopeLabel} value={scopeCounty} options={["All", ...counties]} labels={{ All: m.scopeNational }} onChange={(county) => { setScopeCounty(county); setScopeTown("All"); }} />
-            {scopeCounty !== "All" && (
-              <Select label={m.scopeTown} value={scopeTown} options={["All", ...scopeTowns]} labels={{ All: m.scopeAllTowns }} onChange={setScopeTown} />
+            {hasCso && market && market.areas.length > 0 && (
+              <Segmented
+                options={[
+                  { key: "place", label: m.scopeByPlace },
+                  { key: "eircode", label: m.scopeByEircode }
+                ]}
+                value={eircodeMode ? "eircode" : "place"}
+                onChange={(key) => setScopeMode(key as "place" | "eircode")}
+              />
+            )}
+            {eircodeMode && market ? (
+              <Select
+                label={m.csoAreaLabel}
+                value={eircodeArea}
+                options={market.areas.map((option) => option.code)}
+                labels={Object.fromEntries(market.areas.map((option) => [option.code, option.label]))}
+                onChange={setCsoArea}
+              />
+            ) : (
+              <>
+                <Select label={m.scopeLabel} value={scopeCounty} options={["All", ...counties]} labels={{ All: m.scopeNational }} onChange={(county) => { setScopeCounty(county); setScopeTown("All"); }} />
+                {scopeCounty !== "All" && (
+                  <Select label={m.scopeTown} value={scopeTown} options={["All", ...scopeTowns]} labels={{ All: m.scopeAllTowns }} onChange={setScopeTown} />
+                )}
+              </>
             )}
             <div className="text-right">
               <button className="btn" onClick={() => void refreshPpr()} disabled={refreshingPpr}>
@@ -348,7 +377,7 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
           </>
         )}
         <p className="mt-3 text-xs text-ink/50">
-          {m.dataNote} {pprView === "month" ? m.partialMonthMark : m.partialYearMark}
+          {m.dataNote} {eircodeMode ? `${m.eircodeScopeNote} ` : ""}{pprView === "month" ? m.partialMonthMark : m.partialYearMark}
           {statsQuery.data?.latestDate ? ` · ${m.latestSale(statsQuery.data.latestDate)}` : ""}
         </p>
       </div>

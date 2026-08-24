@@ -61,9 +61,9 @@ export function getPprForStreets(streetKeys: string[]): PprComparable[] {
   return PprRepository.getPprForStreets(streetKeys);
 }
 
-// scope: national | county:<Name> | town:<County>/<Town> | street:<key>.
-// national/county fall back to the legacy slim table until the nationwide
-// address-level import has run.
+// scope: national | county:<Name> | town:<County>/<Town> | street:<key>
+// | eircode:<RoutingKey>. national/county fall back to the legacy slim table
+// until the nationwide address-level import has run.
 export function getPprYearlyStats(scopeText: string): PprStatsResult {
   ensureSeeded();
   const refreshedAt = getMeta<PprRefreshMeta>("pprRefreshMeta")?.updatedAt ?? null;
