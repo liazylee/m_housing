@@ -8,11 +8,12 @@ import { StackedBarChart } from "@/components/charts/StackedBarChart";
 import { TrendChart } from "@/components/charts/TrendChart";
 import { Metric } from "@/components/ui/metrics";
 import { Select } from "@/components/ui/fields";
+import { Segmented } from "@/components/ui/Segmented";
 import { apiJson } from "@/lib/api";
 import { money } from "@/lib/format";
 import { palette } from "@/lib/palette";
 import { activeScenario, calculateBudget } from "@/lib/valuation";
-import type { BuyerSetting, MarketSnapshot, PprListResult, PprStatsResult } from "@/lib/types";
+import type { BuyerSetting, MarketSeriesPoint, MarketSnapshot, PprListResult, PprStatsResult } from "@/lib/types";
 
 export function MarketTab({ setting }: { setting: BuyerSetting }) {
   const t = useT();
@@ -22,6 +23,7 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
   const budget = calculateBudget(scenario, 0);
   // Defaults follow the buyer's own area from Settings; "-" = All Ireland.
   const [csoArea, setCsoArea] = useState(setting.csoArea || "-");
+  const [csoRange, setCsoRange] = useState<MonthRange>({ kind: "all" });
   const marketQuery = useQuery({
     queryKey: ["market", csoArea],
     placeholderData: keepPreviousData,
@@ -103,13 +105,54 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
   const medianSeries = market?.median ?? [];
   const lastMedian = lastPointOf(medianSeries);
   const lastFtb = lastPointOf(market?.medianFtb ?? []);
-  const yearAgo = lastMedian ? medianSeries.find((point) => point.month === shiftMonthYears(lastMedian.month, -1)) : undefined;
+  const yearAgo = lastMedian ? medianSeries.find((point) => point.month === shiftMonth(lastMedian.month, -12)) : undefined;
   const yoy = lastMedian?.value && yearAgo?.value ? lastMedian.value / yearAgo.value - 1 : null;
   const budgetGap = lastMedian?.value ? budget.absoluteLimit - lastMedian.value : null;
+
+  // Selected time range applied to the three buyer series; series without any
+  // numeric value in range (e.g. movers before the cache backfill) drop out.
+  const csoMonths = medianSeries.map((point) => point.month);
+  const csoBounds = resolveRange(csoMonths, csoRange);
+  const csoSeries = [
+    { label: m.seriesAll, color: palette.chartBlue, points: medianSeries },
+    { label: m.seriesFtb, color: palette.chartOrange, points: market?.medianFtb ?? [] },
+    { label: m.seriesMover, color: palette.chartViolet, points: market?.medianMover ?? [] }
+  ]
+    .map((line) => ({
+      ...line,
+      points: csoBounds ? line.points.filter((point) => point.month >= csoBounds.from && point.month <= csoBounds.to) : []
+    }))
+    .filter((line) => line.points.some((point) => typeof point.value === "number"));
+  const csoLabels = csoSeries[0]?.points.map((point) => point.month) ?? [];
+  const moverMissing = hasCso && !(market?.medianMover ?? []).some((point) => typeof point.value === "number");
+  const csoGrowth = csoSeries
+    .map((line) => ({ label: line.label, color: line.color, growth: seriesGrowth(line.points) }))
+    .filter((line): line is { label: string; color: string; growth: SeriesGrowth } => line.growth !== null);
 
   const years = (statsQuery.data?.years ?? []).filter((item) => item.count > 0);
   const lastYearLabel = years.length > 0 ? years[years.length - 1].year : "";
   const yearLabels = years.map((item) => (item.year === lastYearLabel && item.year === (statsQuery.data?.latestDate ?? "").slice(0, 4) ? `${item.year}*` : item.year));
+
+  // PPR monthly view: gap-filled server series, clipped to the selected range.
+  const [pprView, setPprView] = useState<"year" | "month">("year");
+  const [pprRange, setPprRange] = useState<MonthRange>({ kind: "preset", years: 3 });
+  const months = statsQuery.data?.months ?? [];
+  const pprMonthKeys = months.map((stat) => stat.month);
+  const pprBounds = resolveRange(pprMonthKeys, pprRange);
+  const monthStats = pprBounds ? months.filter((stat) => stat.month >= pprBounds.from && stat.month <= pprBounds.to) : [];
+  const latestMonth = pprMonthKeys.length > 0 ? pprMonthKeys[pprMonthKeys.length - 1] : "";
+  const monthLabels = monthStats.map((stat) => (stat.month === latestMonth ? `${stat.month}*` : stat.month));
+  // Price-comparison metrics anchor on the latest month with a median (the
+  // register keeps filing for ~44 days, hence the * partial marker).
+  const monthAnchor = lastPointOf(months.map((stat) => ({ month: stat.month, value: stat.median })));
+  const anchorStat = monthAnchor ? months.find((stat) => stat.month === monthAnchor.month) : undefined;
+  const anchorLabel = monthAnchor ? (monthAnchor.month === latestMonth ? `${monthAnchor.month}*` : monthAnchor.month) : "";
+  const prevMonth = monthAnchor ? shiftMonth(monthAnchor.month, -1) : "";
+  const prevMonthMedian = monthAnchor ? months.find((stat) => stat.month === prevMonth)?.median ?? null : null;
+  const yearAgoMonth = monthAnchor ? shiftMonth(monthAnchor.month, -12) : "";
+  const yearAgoMonthMedian = monthAnchor ? months.find((stat) => stat.month === yearAgoMonth)?.median ?? null : null;
+  const monthMom = monthAnchor && prevMonthMedian ? monthAnchor.value / prevMonthMedian - 1 : null;
+  const monthYoy = monthAnchor && yearAgoMonthMedian ? monthAnchor.value / yearAgoMonthMedian - 1 : null;
 
   // PPR browser (paged, debounced search)
   const [browsePage, setBrowsePage] = useState(1);
@@ -163,24 +206,50 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
           <>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <Metric label={m.latestMedian} value={lastMedian?.value ? `${money.format(lastMedian.value)} (${lastMedian.month})` : "n/a"} />
-              <Metric label={m.yoy} value={yoy === null ? "n/a" : `${yoy >= 0 ? "+" : ""}${(yoy * 100).toFixed(1)}%`} />
+              <Metric label={m.yoy} value={yoy === null ? "n/a" : signedPct(yoy)} />
               <Metric label={m.ftbMedian} value={lastFtb?.value ? money.format(lastFtb.value) : "n/a"} />
               <Metric label={m.budgetGap} value={budgetGap === null ? "n/a" : `${budgetGap >= 0 ? "+" : ""}${money.format(budgetGap)}`} />
             </div>
             <div className="mt-4">
+              <RangeControls months={csoMonths} range={csoRange} onChange={setCsoRange} />
+            </div>
+            <div className="mt-4">
               <TrendChart
-                xLabels={medianSeries.map((point) => point.month)}
-                series={[
-                  { label: m.seriesAll, color: palette.chartBlue, values: medianSeries.map((point) => point.value) },
-                  { label: m.seriesFtb, color: palette.chartOrange, values: (market.medianFtb ?? []).map((point) => point.value) }
-                ]}
+                xLabels={csoLabels}
+                series={csoSeries.map((line) => ({ label: line.label, color: line.color, values: line.points.map((point) => point.value) }))}
                 refLines={[
                   { y: budget.absoluteLimit, label: m.refAbsolute },
                   { y: budget.comfortablePrice, label: m.refComfortable }
                 ]}
-                xTickEvery={24}
+                xTickEvery={tickEvery(csoLabels.length)}
               />
             </div>
+            {moverMissing && <p className="mt-2 text-xs text-ink/50">{m.moverNeedsRefresh}</p>}
+            {csoBounds && csoGrowth.length > 0 ? (
+              <div className="mt-4">
+                <h3 className="text-sm font-semibold text-ink/70">{m.rangeGrowth(csoBounds.from, csoBounds.to)}</h3>
+                <div className="mt-2 grid gap-3 sm:grid-cols-3">
+                  {csoGrowth.map((line) => (
+                    <div key={line.label} className="rounded-md border border-ink/10 bg-white/5 p-3">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-ink/70">
+                        <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: line.color }} /> {line.label}
+                      </div>
+                      <div className="mt-1 text-lg font-bold">
+                        {signedPct(line.growth.pct)}
+                        {line.growth.annualized !== null && (
+                          <span className="ml-2 text-xs font-semibold text-ink/50">{m.rangeAnnualized(signedPct(line.growth.annualized))}</span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-xs text-ink/50">
+                        {money.format(line.growth.start)} → {money.format(line.growth.end)} · {m.rangeMonths(line.growth.months)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-ink/50">{m.rangeNoData}</p>
+            )}
           </>
         )}
       </div>
@@ -208,30 +277,78 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
           </div>
         </div>
         {years.length > 0 && (
-          <div className="mt-4 grid gap-6 lg:grid-cols-2">
-            <div>
-              <h3 className="text-sm font-semibold text-ink/70">{m.medianChart}</h3>
-              <TrendChart
-                xLabels={yearLabels}
-                series={[{ label: m.medianChart, color: palette.chartBlue, values: years.map((item) => item.median) }]}
-                band={{ lower: years.map((item) => item.p25), upper: years.map((item) => item.p75) }}
-                xTickEvery={2}
-              />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-ink/70">{m.volumeChart}</h3>
-              <StackedBarChart
-                xLabels={yearLabels}
-                segments={[
-                  { label: m.seriesSecondHand, color: palette.chartBlue, values: years.map((item) => item.secondHandCount) },
-                  { label: m.seriesNew, color: palette.chartOrange, values: years.map((item) => item.newCount) }
+          <>
+            <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
+              <Segmented
+                options={[
+                  { key: "year", label: m.viewYearly },
+                  { key: "month", label: m.viewMonthly }
                 ]}
+                value={pprView}
+                onChange={(key) => setPprView(key as "year" | "month")}
               />
+              {pprView === "month" && <RangeControls months={pprMonthKeys} range={pprRange} onChange={setPprRange} />}
             </div>
-          </div>
+            {pprView === "month" && (
+              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Metric label={m.monthMedian} value={monthAnchor ? `${money.format(monthAnchor.value)} (${anchorLabel})` : "n/a"} />
+                <Metric label={m.mom} value={monthMom === null ? "n/a" : `${signedPct(monthMom)} (${m.vsMonth(prevMonth)})`} />
+                <Metric label={m.yoy} value={monthYoy === null ? "n/a" : `${signedPct(monthYoy)} (${m.vsMonth(yearAgoMonth)})`} />
+                <Metric label={m.monthVolume} value={anchorStat ? `${anchorStat.count} (${anchorLabel})` : "n/a"} />
+              </div>
+            )}
+            {pprView === "year" ? (
+              <div className="mt-4 grid gap-6 lg:grid-cols-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-ink/70">{m.medianChart}</h3>
+                  <TrendChart
+                    xLabels={yearLabels}
+                    series={[{ label: m.medianChart, color: palette.chartBlue, values: years.map((item) => item.median) }]}
+                    band={{ lower: years.map((item) => item.p25), upper: years.map((item) => item.p75) }}
+                    xTickEvery={2}
+                  />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold text-ink/70">{m.volumeChart}</h3>
+                  <StackedBarChart
+                    xLabels={yearLabels}
+                    segments={[
+                      { label: m.seriesSecondHand, color: palette.chartBlue, values: years.map((item) => item.secondHandCount) },
+                      { label: m.seriesNew, color: palette.chartOrange, values: years.map((item) => item.newCount) }
+                    ]}
+                  />
+                </div>
+              </div>
+            ) : (
+              monthStats.length > 0 && (
+                <div className="mt-4 grid gap-6 lg:grid-cols-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-ink/70">{m.monthlyMedianChart}</h3>
+                    <TrendChart
+                      xLabels={monthLabels}
+                      series={[{ label: m.monthMedian, color: palette.chartBlue, values: monthStats.map((stat) => stat.median) }]}
+                      band={{ lower: monthStats.map((stat) => stat.p25), upper: monthStats.map((stat) => stat.p75) }}
+                      xTickEvery={tickEvery(monthLabels.length)}
+                    />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-semibold text-ink/70">{m.monthlyVolumeChart}</h3>
+                    <StackedBarChart
+                      xLabels={monthLabels}
+                      segments={[
+                        { label: m.seriesSecondHand, color: palette.chartBlue, values: monthStats.map((stat) => stat.secondHandCount) },
+                        { label: m.seriesNew, color: palette.chartOrange, values: monthStats.map((stat) => stat.newCount) }
+                      ]}
+                      xTickEvery={tickEvery(monthLabels.length)}
+                    />
+                  </div>
+                </div>
+              )
+            )}
+          </>
         )}
         <p className="mt-3 text-xs text-ink/50">
-          {m.dataNote} {m.partialYearMark}
+          {m.dataNote} {pprView === "month" ? m.partialMonthMark : m.partialYearMark}
           {statsQuery.data?.latestDate ? ` · ${m.latestSale(statsQuery.data.latestDate)}` : ""}
         </p>
       </div>
@@ -271,6 +388,75 @@ export function MarketTab({ setting }: { setting: BuyerSetting }) {
   );
 }
 
+// A month window over a chart's x axis: preset = trailing N years off the
+// latest data month, custom = user-picked bounds from the From/To selects.
+type MonthRange = { kind: "all" } | { kind: "preset"; years: number } | { kind: "custom"; from: string; to: string };
+
+const rangePresetYears = [1, 3, 5, 10];
+
+function RangeControls({ months, range, onChange }: { months: string[]; range: MonthRange; onChange: (range: MonthRange) => void }) {
+  const m = useT().market;
+  const bounds = resolveRange(months, range);
+  if (!bounds) return null;
+  const active = range.kind === "all" ? "all" : range.kind === "preset" ? `p${range.years}` : "custom";
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <Segmented
+        options={[
+          ...rangePresetYears.map((years) => ({ key: `p${years}`, label: m.rangePresetYears(years) })),
+          { key: "all", label: m.rangeAll }
+        ]}
+        value={active}
+        onChange={(key) => onChange(key === "all" ? { kind: "all" } : { kind: "preset", years: Number(key.slice(1)) })}
+      />
+      <Select label={m.rangeFrom} value={bounds.from} options={months} onChange={(from) => onChange({ kind: "custom", from, to: bounds.to })} />
+      <Select label={m.rangeTo} value={bounds.to} options={months} onChange={(to) => onChange({ kind: "custom", from: bounds.from, to })} />
+    </div>
+  );
+}
+
+function resolveRange(months: string[], range: MonthRange): { from: string; to: string } | null {
+  if (months.length === 0) return null;
+  const first = months[0];
+  const last = months[months.length - 1];
+  if (range.kind === "custom") {
+    return range.from <= range.to ? { from: range.from, to: range.to } : { from: range.to, to: range.from };
+  }
+  if (range.kind === "preset") {
+    const from = shiftMonth(last, -range.years * 12);
+    return { from: from > first ? from : first, to: last };
+  }
+  return { from: first, to: last };
+}
+
+type SeriesGrowth = { start: number; end: number; pct: number; months: number; annualized: number | null };
+
+// Growth between the first and last priced month of an already range-clipped
+// series; annualized only when the window spans at least a year.
+function seriesGrowth(points: MarketSeriesPoint[]): SeriesGrowth | null {
+  const numeric = points.filter((point): point is { month: string; value: number } => typeof point.value === "number");
+  if (numeric.length < 2) return null;
+  const first = numeric[0];
+  const last = numeric[numeric.length - 1];
+  const span = monthsBetween(first.month, last.month);
+  if (span <= 0 || first.value <= 0) return null;
+  return {
+    start: first.value,
+    end: last.value,
+    pct: last.value / first.value - 1,
+    months: span,
+    annualized: span >= 12 ? Math.pow(last.value / first.value, 12 / span) - 1 : null
+  };
+}
+
+function signedPct(value: number): string {
+  return `${value >= 0 ? "+" : ""}${(value * 100).toFixed(1)}%`;
+}
+
+function tickEvery(count: number): number {
+  return Math.max(1, Math.ceil(count / 9));
+}
+
 function lastPointOf(series: Array<{ month: string; value: number | null }>): { month: string; value: number } | undefined {
   for (let i = series.length - 1; i >= 0; i -= 1) {
     const point = series[i];
@@ -279,7 +465,13 @@ function lastPointOf(series: Array<{ month: string; value: number | null }>): { 
   return undefined;
 }
 
-// "2026-05" + (-1) year -> "2025-05"
-function shiftMonthYears(month: string, deltaYears: number): string {
-  return `${Number(month.slice(0, 4)) + deltaYears}${month.slice(4)}`;
+// "2026-05" + (-12) months -> "2025-05"
+function shiftMonth(month: string, deltaMonths: number): string {
+  const total = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + deltaMonths;
+  const year = Math.floor(total / 12);
+  return `${year}-${String(total - year * 12 + 1).padStart(2, "0")}`;
+}
+
+function monthsBetween(from: string, to: string): number {
+  return (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7));
 }

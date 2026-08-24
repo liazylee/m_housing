@@ -27,6 +27,10 @@ export function replaceCsoData(meta: CsoMeta, rows: CsoSeriesRow[]) {
   })();
 }
 
+export function hasSeries(series: string): boolean {
+  return Boolean(sqlite.prepare("select 1 from cso_series where series = ? limit 1").get(series));
+}
+
 export function getSeriesPoints(series: string, area: string): MarketSeriesPoint[] {
   const rows = sqlite.prepare(
     "select month, value from cso_series where series = ? and area = ? order by month"

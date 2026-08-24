@@ -18,5 +18,6 @@ export const palette = {
   amber: "#fbbf24",
   // Chart series colors validated (CVD + contrast) against the paper surface.
   chartBlue: "#3987e5",
-  chartOrange: "#d95926"
+  chartOrange: "#d95926",
+  chartViolet: "#a78bfa"
 };

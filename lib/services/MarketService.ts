@@ -2,7 +2,7 @@ import "server-only";
 
 import type { CsoAreaOption, MarketSnapshot } from "../types";
 import { ensureSeeded } from "../repositories/bootstrap";
-import { getCsoMeta, getSeriesPoints, replaceCsoData, type CsoSeriesRow } from "../repositories/MarketRepository";
+import { getCsoMeta, getSeriesPoints, hasSeries, replaceCsoData, type CsoSeriesRow } from "../repositories/MarketRepository";
 import { tryRunExclusive } from "../refreshLock";
 import { RPPI_HOUSE_REGIONS } from "../rppi";
 
@@ -24,9 +24,11 @@ const hpm08Url = `${csoBase}/HPM08/JSON-stat/2.0/en`;
 export const defaultCsoArea = "-";
 
 // HPM08 dimension codes: dwelling status x buyer type combos per series.
+// Buyer types: 02 = first-time buyer occupier, 03 = former owner-occupier (mover).
 const medianSeriesSpecs = [
   { series: "median_all", dwellingStatus: "-", buyerType: "-" },
   { series: "median_ftb", dwellingStatus: "-", buyerType: "02" },
+  { series: "median_mover", dwellingStatus: "-", buyerType: "03" },
   { series: "median_new", dwellingStatus: "01", buyerType: "-" },
   { series: "median_existing", dwellingStatus: "02", buyerType: "-" }
 ] as const;
@@ -81,6 +83,7 @@ export function getMarketSnapshot(area?: string): MarketSnapshot {
       areas: [],
       median: [],
       medianFtb: [],
+      medianMover: [],
       medianNew: [],
       medianExisting: [],
       rppiHouses: {}
@@ -93,6 +96,7 @@ export function getMarketSnapshot(area?: string): MarketSnapshot {
     areas: meta.areas,
     median: getSeriesPoints("median_all", valid),
     medianFtb: getSeriesPoints("median_ftb", valid),
+    medianMover: getSeriesPoints("median_mover", valid),
     medianNew: getSeriesPoints("median_new", valid),
     medianExisting: getSeriesPoints("median_existing", valid),
     rppiHouses: Object.fromEntries(Object.keys(RPPI_HOUSE_REGIONS).map((code) => [code, getSeriesPoints("rppi", code)]))
@@ -111,7 +115,9 @@ export async function refreshMarketDataThrottled(area?: string, force = false): 
   ensureSeeded();
   if (!force) {
     const meta = getCsoMeta();
-    if (meta && Date.now() - Date.parse(meta.updatedAt) < CSO_REFRESH_TTL_MS) {
+    // A cache written before the mover series existed is treated as stale so
+    // the next user-triggered refresh backfills it despite the TTL.
+    if (meta && Date.now() - Date.parse(meta.updatedAt) < CSO_REFRESH_TTL_MS && hasSeries("median_mover")) {
       return { status: "fresh", snapshot: getMarketSnapshot(area) };
     }
   }

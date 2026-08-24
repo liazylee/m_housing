@@ -289,6 +289,9 @@ export interface MarketSnapshot {
   // HPM08 rolling 12-month median sale price (executions) for `area`.
   median: MarketSeriesPoint[];
   medianFtb: MarketSeriesPoint[];
+  // Former owner-occupiers (movers) — empty until the first CSO refresh that
+  // includes the series (caches written before it self-heal on next refresh).
+  medianMover: MarketSeriesPoint[];
   medianNew: MarketSeriesPoint[];
   medianExisting: MarketSeriesPoint[];
   // HPM09 house RPPI (2015=100) per region code (lib/rppi.ts) — the valuation
@@ -307,11 +310,24 @@ export interface PprYearlyStat {
   p75: number | null;
 }
 
+// Monthly aggregates of the locally imported PPR rows for one scope.
+// Months between the first and last sale are gap-filled (count 0, null prices).
+export interface PprMonthlyStat {
+  month: string;
+  count: number;
+  newCount: number;
+  secondHandCount: number;
+  median: number | null;
+  p25: number | null;
+  p75: number | null;
+}
+
 // scope: "national" | "county:<Name>" | "town:<County>/<Town>" | "street:<key>"
 export interface PprStatsResult {
   scope: string;
   latestDate: string | null;
   years: PprYearlyStat[];
+  months: PprMonthlyStat[];
   // Last successful in-app PPR refresh; null before the first one.
   refreshedAt?: string | null;
 }

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { sqlite } from "../db";
-import type { PprBandStats, PprComparable, PprStatsResult, PprYearlyStat } from "../types";
+import type { PprBandStats, PprComparable, PprMonthlyStat, PprStatsResult, PprYearlyStat } from "../types";
 import { clampPage, orderDir, type Paged } from "./pagination";
 import { ftsMatchExpression } from "./fts";
 
@@ -179,41 +179,77 @@ export function listPpr(filters: PprListFilters): Paged<PprComparable> {
 
 const pprVatGrossUpRate = 0.135;
 
-type YearlyStatRow = { year: string; price: number; excludeFromPrices: boolean; vatExclusive: boolean; isNew: boolean };
+type StatRowInput = { ym: string; price: number; excludeFromPrices: boolean; vatExclusive: boolean; isNew: boolean };
 
+type StatBucket = { prices: number[]; count: number; newCount: number; secondHandCount: number };
+
+// "2024-05" -> "2024-06"
+function nextMonth(ym: string): string {
+  const year = Number(ym.slice(0, 4));
+  const month = Number(ym.slice(5, 7));
+  return month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
+}
+
+// Yearly + monthly aggregates in one pass over ym ("YYYY-MM") rows.
 // Not-full-market-price rows count toward volume but are excluded from price
 // statistics; VAT-exclusive (new build) prices are grossed up so they are
-// comparable with second-hand.
-function aggregateYearlyStats(rows: YearlyStatRow[]): PprYearlyStat[] {
-  const byYear = new Map<string, { prices: number[]; count: number; newCount: number; secondHandCount: number }>();
-  for (const row of rows) {
-    let bucket = byYear.get(row.year);
+// comparable with second-hand. Months between the first and last sale are
+// gap-filled (count 0, null prices) so both charts keep a continuous axis.
+function aggregateStats(rows: StatRowInput[]): { years: PprYearlyStat[]; months: PprMonthlyStat[] } {
+  const byMonth = new Map<string, StatBucket>();
+  const byYear = new Map<string, StatBucket>();
+  const bucketOf = (map: Map<string, StatBucket>, key: string) => {
+    let bucket = map.get(key);
     if (!bucket) {
       bucket = { prices: [], count: 0, newCount: 0, secondHandCount: 0 };
-      byYear.set(row.year, bucket);
+      map.set(key, bucket);
     }
-    bucket.count += 1;
-    if (row.isNew) bucket.newCount += 1;
-    else bucket.secondHandCount += 1;
+    return bucket;
+  };
+  for (const row of rows) {
+    const monthBucket = bucketOf(byMonth, row.ym);
+    const yearBucket = bucketOf(byYear, row.ym.slice(0, 4));
+    monthBucket.count += 1;
+    yearBucket.count += 1;
+    if (row.isNew) {
+      monthBucket.newCount += 1;
+      yearBucket.newCount += 1;
+    } else {
+      monthBucket.secondHandCount += 1;
+      yearBucket.secondHandCount += 1;
+    }
     if (!row.excludeFromPrices && row.price > 0) {
-      bucket.prices.push(row.vatExclusive ? row.price * (1 + pprVatGrossUpRate) : row.price);
+      const price = row.vatExclusive ? row.price * (1 + pprVatGrossUpRate) : row.price;
+      monthBucket.prices.push(price);
+      yearBucket.prices.push(price);
     }
   }
 
-  return Array.from(byYear.entries())
+  const priceStats = (bucket: StatBucket | undefined) => {
+    const sorted = (bucket?.prices ?? []).sort((a, b) => a - b);
+    return {
+      count: bucket?.count ?? 0,
+      newCount: bucket?.newCount ?? 0,
+      secondHandCount: bucket?.secondHandCount ?? 0,
+      median: quantile(sorted, 0.5),
+      p25: quantile(sorted, 0.25),
+      p75: quantile(sorted, 0.75)
+    };
+  };
+
+  const years = Array.from(byYear.entries())
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([year, bucket]) => {
-      const sorted = bucket.prices.sort((a, b) => a - b);
-      return {
-        year,
-        count: bucket.count,
-        newCount: bucket.newCount,
-        secondHandCount: bucket.secondHandCount,
-        median: quantile(sorted, 0.5),
-        p25: quantile(sorted, 0.25),
-        p75: quantile(sorted, 0.75)
-      };
-    });
+    .map(([year, bucket]) => ({ year, ...priceStats(bucket) }));
+
+  const monthKeys = Array.from(byMonth.keys()).sort();
+  const months: PprMonthlyStat[] = [];
+  if (monthKeys.length > 0) {
+    const last = monthKeys[monthKeys.length - 1];
+    for (let ym = monthKeys[0]; ym <= last; ym = nextMonth(ym)) {
+      months.push({ month: ym, ...priceStats(byMonth.get(ym)) });
+    }
+  }
+  return { years, months };
 }
 
 // Parsed scope: national | county:<Name> | town:<County>/<Town> | street:<key>.
@@ -242,24 +278,24 @@ function scopeWhere(scope: StatsScope): { sql: string; params: string[] } {
   }
 }
 
-// Yearly stats over the nationwide sales table for one scope.
+// Yearly + monthly stats over the nationwide sales table for one scope.
 export function getPprYearlyStats(scope: StatsScope): PprStatsResult {
   const { sql, params } = scopeWhere(scope);
   const rows = sqlite.prepare(`
-    select substr(date, 1, 4) as year, price, not_full_market as nfmp, vat_exclusive as vat, is_new as isNew
+    select substr(date, 1, 7) as ym, price, not_full_market as nfmp, vat_exclusive as vat, is_new as isNew
     from ppr ${sql}
-  `).all(...params) as Array<{ year: string; price: number; nfmp: number; vat: number; isNew: number }>;
+  `).all(...params) as Array<{ ym: string; price: number; nfmp: number; vat: number; isNew: number }>;
   const latestRow = sqlite.prepare(`select max(date) as latest from ppr ${sql}`).get(...params) as { latest: string | null };
 
-  const years = aggregateYearlyStats(rows.map((row) => ({
-    year: row.year,
+  const { years, months } = aggregateStats(rows.map((row) => ({
+    ym: row.ym,
     price: row.price,
     excludeFromPrices: Boolean(row.nfmp),
     vatExclusive: Boolean(row.vat),
     isNew: Boolean(row.isNew)
   })));
 
-  return { scope: formatStatsScope(scope), latestDate: latestRow.latest, years };
+  return { scope: formatStatsScope(scope), latestDate: latestRow.latest, years, months };
 }
 
 export function formatStatsScope(scope: StatsScope): string {
@@ -282,20 +318,20 @@ export function getLegacyNationalYearlyStats(county: string): PprStatsResult {
   const whereSql = filtered ? "where county = ?" : "";
   const params = filtered ? [county] : [];
   const rows = sqlite.prepare(`
-    select substr(date, 1, 4) as year, price, not_full_market as nfmp, vat_exclusive as vat, is_new as isNew
+    select substr(date, 1, 7) as ym, price, not_full_market as nfmp, vat_exclusive as vat, is_new as isNew
     from ppr_national ${whereSql}
-  `).all(...params) as Array<{ year: string; price: number; nfmp: number; vat: number; isNew: number }>;
+  `).all(...params) as Array<{ ym: string; price: number; nfmp: number; vat: number; isNew: number }>;
   const latestRow = sqlite.prepare(`select max(date) as latest from ppr_national ${whereSql}`).get(...params) as { latest: string | null };
 
-  const years = aggregateYearlyStats(rows.map((row) => ({
-    year: row.year,
+  const { years, months } = aggregateStats(rows.map((row) => ({
+    ym: row.ym,
     price: row.price,
     excludeFromPrices: Boolean(row.nfmp),
     vatExclusive: Boolean(row.vat),
     isNew: Boolean(row.isNew)
   })));
 
-  return { scope: filtered ? `county:${county}` : "national", latestDate: latestRow.latest, years };
+  return { scope: filtered ? `county:${county}` : "national", latestDate: latestRow.latest, years, months };
 }
 
 export function getPprCounties(): string[] {

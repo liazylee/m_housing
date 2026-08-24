@@ -370,8 +370,9 @@ create table ppr_national (
   is_new integer not null
 );
 
--- CSO 序列缓存：HPM08 全部 140 个 Eircode 区域的 4 条中位价序列
--- （median_all/median_ftb/median_new/median_existing）+ HPM09 全部 RPPI
+-- CSO 序列缓存：HPM08 全部 140 个 Eircode 区域的 5 条中位价序列
+-- （median_all/median_ftb/median_mover/median_new/median_existing，
+-- mover = 换购自住 buyer type 03）+ HPM09 全部 RPPI
 -- 区域（series='rppi'）。每次 CSO 刷新整表替换；区域标签存 meta.csoMeta。
 create table cso_series (
   series text not null,
@@ -413,12 +414,12 @@ create table cso_series (
 - `GET /api/ppr`：读取 PPR 样本。无任何选择参数时返回最新 20 条的分页信封（全国表不再整表输出）；`q=` 走 FTS5 全文搜索（地址/街名/镇/郡，前缀匹配，按日期新→旧）；`streetKey=` 返回某街道近样本；重复的 `streetKeys=` 参数按街道键批量返回全部样本；带 `page`/`pageSize`/`street`/`county`/`town`/`dateFrom`/`dateTo`/`priceMin`/`priceMax`/`sort`/`order`/`search`（FTS）时返回分页信封。
 - `POST /api/ppr` / `PUT /api/ppr`：新增或更新用户样本（服务端打 `source=manual` + `createdBy/createdAt`，county/town 继承所属街道，记 revision，并重算该街道的 PPR 默认价带）；日期须为 1990 年至今、价格 > 0（400），登记册导入行不可改（409）。
 - `DELETE /api/ppr/[id]`：删除用户/样例样本（**仅 owner**，否则 403；导入的登记册行 409 不可删——下次刷新会重新导入；记 revision，重算街道价带）。
-- `GET /api/ppr/stats?scope=`：PPR 年度统计，返回每年成交量、新房/二手拆分和中位价、P25、P75。scope 取 `national` / `county:<郡名>` / `town:<郡名>/<镇名>` / `street:<key>`（默认 national），全部读全国 `ppr` 表；在全国带地址导入还没跑过时（`meta.pprCatalog` 未置），`national` 与 `county:` 退回读旧的 `ppr_national`。价格统计剔除 `notFullMarketPrice`，`vat_exclusive` 的价格按 13.5% VAT 还原；新房/二手拆分按 `is_new`（导入时按 description 含英文 "New" 或爱尔兰语 "Nua"）。结果按 scope memo，条目带 `meta.pprStatsVersion`/`pprCatalog` 戳（导入器跑完即失效），PPR 刷新或手工样本写入后清空。
+- `GET /api/ppr/stats?scope=`：PPR 年度 + 月度统计（`years` 与 `months`，同一次扫描聚合），每条含成交量、新房/二手拆分和中位价、P25、P75；`months` 在首末成交月之间补齐空缺月（count 0、价格 null），保证图表 x 轴连续。scope 取 `national` / `county:<郡名>` / `town:<郡名>/<镇名>` / `street:<key>`（默认 national），全部读全国 `ppr` 表；在全国带地址导入还没跑过时（`meta.pprCatalog` 未置），`national` 与 `county:` 退回读旧的 `ppr_national`。价格统计剔除 `notFullMarketPrice`，`vat_exclusive` 的价格按 13.5% VAT 还原；新房/二手拆分按 `is_new`（导入时按 description 含英文 "New" 或爱尔兰语 "Nua"）。结果按 scope memo，条目带 `meta.pprStatsVersion`/`pprCatalog` 戳（导入器跑完即失效），PPR 刷新或手工样本写入后清空。
 - `POST /api/ppr/refresh`：应用内 PPR 刷新。服务端经 `PprRefreshService` 调用 `python3 scripts/import_ppr.py --download --json`，从 propertypriceregister.ie 下载最近 3 个月的全国月度 CSV，按月整体替换 `ppr` 里的导入行（处理 44 天申报回补与 PSRA 价格修订，全部郡、带地址、街道匹配），为新街道建占位档案并重算价带统计。需要本机有 `python3`。
 - `GET /api/lookup/counties`：`ppr` 中去重后的郡列表（全国导入前读 `ppr_national`；行情页范围下拉用）。
 - `GET /api/lookup/towns?county=&from=ppr|gazetteer`：`from=ppr` = 该郡在 `ppr` 表里出现过的镇（行情页镇下拉）；`from=gazetteer` = 规范镇名单（街道编辑器建议）；不带 `from` 则读街道目录（街道页镇下拉，另有 `town=Other` 筛未识别镇的街道）。
-- `GET /api/market?area=`：按 Eircode 区域读取缓存的 CSO 行情快照（默认 `-` 全爱尔兰汇总；首页/行情页传用户设置里的 `csoArea`），返回该区域的中位价四条序列（全部/首购/新房/二手）、区域列表和 `rppiHouses`（HPM09 各区域"houses"指数，按 `lib/rppi.ts` 的区域码：01 全国 / 06 Dublin / 21 Border / 14 Midland / 15 West / 22 Mid-East / 23 Mid-West / 24 South-East / 19 South-West）；估价按每条街道的 county 选对应区域折算 PPR（`rppiRegionForCounty`，未知郡用全国）。未缓存时 `updatedAt` 为 `null`。
-- `POST /api/market?area=`：从 CSO PxStat 拉取 HPM09（全部 20 个 RPPI 区域）与 HPM08（全部 140 个 Eircode 区域 × 4 条中位价序列），整体替换 `cso_series` 表（约 10.9 万行）。仅由用户在行情页手动触发；缓存后离线可切换任意区域。**24h TTL 节流 + 进程内并发锁**：TTL 内返回 `refreshStatus:"fresh"` 不外呼；已有刷新在跑时返回 202 `"inProgress"`；`?force=true` 只绕过 TTL、不绕过锁。PPR 刷新（`POST /api/ppr/refresh?force=`）同样语义，成功后写 `meta.pprRefreshMeta`（`/api/ppr/stats` 以 `refreshedAt` 透出）；PPR 年度统计按 scope memo 化（national 约 80 万行全表扫描 ≈2s），PPR 刷新成功或手工样本写入后清空。多用户下 N 人点刷新在一个 TTL 窗口内最多产生 1 次外部请求。
+- `GET /api/market?area=`：按 Eircode 区域读取缓存的 CSO 行情快照（默认 `-` 全爱尔兰汇总；首页/行情页传用户设置里的 `csoArea`），返回该区域的中位价五条序列（全部/首购/换购 mover/新房/二手；换购序列在旧缓存里为空，下次刷新回填）、区域列表和 `rppiHouses`（HPM09 各区域"houses"指数，按 `lib/rppi.ts` 的区域码：01 全国 / 06 Dublin / 21 Border / 14 Midland / 15 West / 22 Mid-East / 23 Mid-West / 24 South-East / 19 South-West）；估价按每条街道的 county 选对应区域折算 PPR（`rppiRegionForCounty`，未知郡用全国）。未缓存时 `updatedAt` 为 `null`。
+- `POST /api/market?area=`：从 CSO PxStat 拉取 HPM09（全部 20 个 RPPI 区域）与 HPM08（全部 140 个 Eircode 区域 × 5 条中位价序列），整体替换 `cso_series` 表（约 13.6 万行）。仅由用户在行情页手动触发；缓存后离线可切换任意区域。**24h TTL 节流 + 进程内并发锁**：TTL 内返回 `refreshStatus:"fresh"` 不外呼（例外：缓存里还没有 `median_mover` 序列时视为过期，下一次点击刷新即回填换购序列）；已有刷新在跑时返回 202 `"inProgress"`；`?force=true` 只绕过 TTL、不绕过锁。PPR 刷新（`POST /api/ppr/refresh?force=`）同样语义，成功后写 `meta.pprRefreshMeta`（`/api/ppr/stats` 以 `refreshedAt` 透出）；PPR 年度统计按 scope memo 化（national 约 80 万行全表扫描 ≈2s），PPR 刷新成功或手工样本写入后清空。多用户下 N 人点刷新在一个 TTL 窗口内最多产生 1 次外部请求。
 - `GET /api/pois`：当前用户的兴趣点列表。
 - `POST /api/pois`：新增兴趣点（归当前用户）。带 `lat/lng` 直接保存（manual）；只带地址则服务端经 Nominatim 定位（422 = 定位失败，前端转手动坐标输入）。
 - `PUT /api/pois/[id]` / `DELETE /api/pois/[id]`：更新/删除自己的兴趣点（别人的 → 404）；坐标变更或删除会级联清除该 POI 的距离缓存。
