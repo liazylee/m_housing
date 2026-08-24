@@ -15,7 +15,7 @@ import { emptyPpr, emptyStreet } from "@/lib/seed";
 import { canonicalCounty, IRISH_COUNTIES, streetLocationLabel, titleCasePlace } from "@/lib/streetKey";
 import type { PprComparable, SharedRevision, StreetListResult, StreetProfile } from "@/lib/types";
 
-export type StreetFilter = { county: string; town: string; grade: string; beds: string; maxBudget: string };
+export type StreetFilter = { county: string; town: string; grade: string; beds: string; maxBudget: string; q: string };
 
 // 3/4-bed guardrail metrics when a manual band is maintained; otherwise the
 // PPR default band (street, else town, else county) with its sample count.
@@ -136,6 +136,7 @@ export function StreetsTab({
         grade: filter.grade,
         beds: filter.beds,
         maxBudget: filter.maxBudget,
+        search: filter.q,
         page: String(nextPage),
         pageSize: "8"
       });
@@ -151,6 +152,16 @@ export function StreetsTab({
   }
 
   const [resetOnLoad, setResetOnLoad] = useState(false);
+
+  // Free-text search over the catalog (name / estate / town, FTS-backed
+  // server-side). Debounced so the reload fires once the user pauses typing.
+  const [searchDraft, setSearchDraft] = useState(filter.q);
+  useEffect(() => setSearchDraft(filter.q), [filter.q]);
+  useEffect(() => {
+    if (searchDraft === filter.q) return;
+    const handle = window.setTimeout(() => updateFilter({ q: searchDraft }), 300);
+    return () => window.clearTimeout(handle);
+  }, [searchDraft, filter.q]);
 
   function updateFilter(patch: Partial<StreetFilter>) {
     setPage(1);
@@ -309,7 +320,7 @@ export function StreetsTab({
   useEffect(() => {
     void loadStreetPage(page, resetOnLoad);
     setResetOnLoad(false);
-  }, [filter.county, filter.town, filter.grade, filter.beds, filter.maxBudget, page]);
+  }, [filter.county, filter.town, filter.grade, filter.beds, filter.maxBudget, filter.q, page]);
 
   // Town choices follow the selected county.
   useEffect(() => {
@@ -378,7 +389,8 @@ export function StreetsTab({
 
   return (
     <section className="grid gap-4">
-      <div className="panel grid gap-3 sm:grid-cols-5">
+      <div className="panel grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <TextField label={s.search} value={searchDraft} placeholder={s.searchPlaceholder} onChange={setSearchDraft} />
         <Select label={s.county} value={filter.county} options={["All", ...IRISH_COUNTIES]} labels={{ All: s.allCounties }} onChange={(county) => updateFilter({ county })} />
         <Select label={s.town} value={filter.town} options={["All", ...towns, ...(filter.county !== "All" ? ["Other"] : [])]} labels={{ All: s.allTowns, Other: s.unknownTown }} onChange={(town) => updateFilter({ town })} />
         <Select label={s.minGrade} value={filter.grade} options={gradeOptions} onChange={(grade) => updateFilter({ grade })} />

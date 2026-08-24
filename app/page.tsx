@@ -86,7 +86,7 @@ function HomePage() {
   const [draft, setDraft] = useState<Listing | null>(null);
   // Snapshot of the draft as last loaded/saved; diverging from it means unsaved edits.
   const [draftBaseline, setDraftBaseline] = useState("");
-  const [streetFilter, setStreetFilter] = useState<StreetFilter>({ county: "All", town: "All", grade: "Watch", beds: "3", maxBudget: "" });
+  const [streetFilter, setStreetFilter] = useState<StreetFilter>({ county: "All", town: "All", grade: "Watch", beds: "3", maxBudget: "", q: "" });
   // Streets page opens on the buyer's own county/town (from Settings) until
   // they change the filter themselves.
   const streetFilterSeeded = useRef(false);

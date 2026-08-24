@@ -130,9 +130,18 @@ async function geocodeStreet(street: StreetProfile): Promise<LocatedStreet | nul
   else if (county && town) nameCandidates.push({ q: `${cleanName || street.name}, ${county}, Ireland` });
   const nameQueries = nameCandidates.slice(0, 3);
 
-  // Town-qualified anchor resolves to the town itself; a bare county would
-  // land on a random townland kilometres away, so no anchor without a town.
-  const anchorQueries: GeocodeQuery[] = town ? [{ q: place }] : [];
+  // Anchor fallbacks (settlement-filtered, see GeoService.isSettlement): the
+  // estate/sub-area first (closest to the street when OSM knows it), then the
+  // county-qualified town, then the bare town — a town straddling two
+  // counties only resolves without the qualifier ("Athlone, Co. Roscommon"
+  // has no settlement result; "Athlone, Ireland" is the town). No anchor
+  // without a town: a bare county would land kilometres away.
+  const anchorQueries: GeocodeQuery[] = [];
+  if (town) {
+    if (area && area !== town) anchorQueries.push({ q: `${area}, ${town}, Ireland`, settlement: true });
+    anchorQueries.push({ q: place, settlement: true });
+    if (county) anchorQueries.push({ q: `${town}, Ireland`, settlement: true });
+  }
 
   // A sold address pins the street even when Nominatim doesn't know its bare
   // name; skip addresses that only repeat queries already tried, and bare

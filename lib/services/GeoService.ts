@@ -25,6 +25,11 @@ export interface GeoPoint {
 export interface GeocodeQuery {
   q: string;
   bounded?: boolean;
+  // Place-level lookup (town/area anchor fallbacks): accept only settlement
+  // results. Without this, Nominatim can rank an administrative relic first —
+  // "Athlone, Co. Roscommon" returns "Athlone Poor Law Union 1885", whose
+  // centroid sits ~8 km from the town.
+  settlement?: boolean;
 }
 
 function sleep(ms: number) {
@@ -34,6 +39,17 @@ function sleep(ms: number) {
 function inIrelandBounds(point: GeoPoint): boolean {
   return point.lat >= IRELAND_BOUNDS.latMin && point.lat <= IRELAND_BOUNDS.latMax
     && point.lng >= IRELAND_BOUNDS.lngMin && point.lng <= IRELAND_BOUNDS.lngMax;
+}
+
+// A usable settlement anchor: any place-class point (town, village, suburb,
+// hamlet, locality…) or a small administrative boundary — Irish electoral
+// divisions are place_rank >= 19 and roughly area-sized. Larger units
+// (municipal districts, counties; their addresstype can even be "city") and
+// historic relics (poor law unions) have centroids kilometres from the town,
+// as do road features like motorway junctions.
+function isSettlement(result: { category?: string; type?: string; place_rank?: number }): boolean {
+  if (result.category === "place") return true;
+  return result.category === "boundary" && result.type === "administrative" && (result.place_rank ?? 0) >= 19;
 }
 
 // The matched point plus which query in the fallback chain produced it, so
@@ -52,8 +68,10 @@ export async function geocode(queries: GeocodeQuery[]): Promise<GeocodeHit | nul
       q: query.q,
       // A few candidates per query: the right match may rank below an
       // out-of-bounds namesake that limit=1 would have locked us onto.
+      // Settlement lookups get a little more room — the place node can rank
+      // below several administrative boundaries the filter rejects.
       format: "jsonv2",
-      limit: "3",
+      limit: query.settlement ? "5" : "3",
       countrycodes: "ie",
       viewbox: IRELAND_VIEWBOX,
       bounded: query.bounded ? "1" : "0"
@@ -65,8 +83,9 @@ export async function geocode(queries: GeocodeQuery[]): Promise<GeocodeHit | nul
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
       });
       if (!response.ok) continue;
-      const results = await response.json() as Array<{ lat: string; lon: string }>;
+      const results = await response.json() as Array<{ lat: string; lon: string; category?: string; type?: string; place_rank?: number }>;
       for (const result of results) {
+        if (query.settlement && !isSettlement(result)) continue;
         const point = { lat: Number(result.lat), lng: Number(result.lon) };
         if (Number.isFinite(point.lat) && Number.isFinite(point.lng) && inIrelandBounds(point)) {
           return { ...point, queryIndex: index };
